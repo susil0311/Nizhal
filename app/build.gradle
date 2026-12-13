@@ -1,0 +1,16 @@
+plugins { id 'com.android.application' version '8.8.2' }
+android {
+    namespace 'moe.susil.nizhal'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'moe.susil.nizhal'
+        minSdk 26
+        targetSdk 35
+        versionCode 5
+        versionName '0.3.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

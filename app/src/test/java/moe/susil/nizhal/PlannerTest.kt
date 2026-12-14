@@ -111,4 +111,36 @@ class PlannerTest {
             Road.parse("""{"waypoints":[{"distance":13.4},{"distance":20348.6}]}""")
         }
     }
+
+    @Test fun roundedExposureAccountsForTheWholeTrip() {
+        for (seconds in listOf(91.0, 2994.5, 7181.0)) {
+            val legs = listOf(north.copy(seconds=seconds/2),south.copy(seconds=seconds/2))
+            for (start in listOf(morning, morning+50400)) {
+                val sun = Solar(legs,start)
+                assertEquals(sun.displayedMinutes(),sun.displayTimes.sum().toLong())
+                assertTrue(sun.displayTimes.all { it >= 0 })
+            }
+        }
+    }
+
+    @Test fun maneuverTimesAndRoadDistanceArePreserved() {
+        val raw = """{"routes":[{"distance":1725,"duration":180,
+          "geometry":{"coordinates":[[78,11],[78,11.01],[78.01,11.01]]},
+          "legs":[{"duration":180,"annotation":{"duration":[60,60]},"steps":[
+              {"duration":110,"geometry":{"coordinates":[[78,11],[78,11.01]]}},
+              {"duration":70,"geometry":{"coordinates":[[78,11.01],[78.01,11.01]]}}
+          ]}]}]}"""
+        val r = Road.parse(raw).single()
+        assertEquals(1.725,r.km,.0001)
+        assertEquals(110.0,r.legs.first().seconds,.001)
+        assertEquals(70.0,r.legs.last().seconds,.001)
+    }
+
+    @Test fun salemCityPrecedesForeignAndDuplicateMatches() {
+        fun city(code:String,lat:Double) = """{"properties":{"type":"city","name":"Salem","countrycode":"$code"},
+            "geometry":{"coordinates":[78.15,$lat]}}"""
+        val hits = OnlinePlaces.parse("""{"features":[${city("US",42.0)},${city("IN",11.65)},${city("IN",11.65001)}]}""","Salem")
+        assertEquals(2,hits.size)
+        assertEquals("11.65,78.15",hits.first().point)
+    }
 }

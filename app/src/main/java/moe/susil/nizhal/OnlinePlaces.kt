@@ -9,7 +9,7 @@ import org.json.JSONObject
 object OnlinePlaces {
     fun find(query: String): List<Stop> {
         val q = URLEncoder.encode(query.trim(), "UTF-8")
-        val url = URL("https://photon.komoot.io/api/?q=$q&limit=8&lang=en")
+        val url = URL("https://photon.komoot.io/api/?q=$q&limit=20&lang=en")
         val http = url.openConnection() as HttpURLConnection
         return try {
             http.useCaches = false
@@ -36,7 +36,7 @@ object OnlinePlaces {
             val type = props.optString("type")
             val kind = props.optString("osm_value")
             val name = props.optString("name", "").trim()
-            val country = props.optString("countrycode")
+            val country = props.optString("countrycode").uppercase()
             val settlement = type == "city" || kind in setOf("city","town","village","hamlet")
             val area = !settlement && (type in setOf("county","state","country") || kind == "administrative")
             val suffix = when {
@@ -64,12 +64,18 @@ object OnlinePlaces {
             val label = parts.joinToString(", ") + if (suffix.isBlank()) "" else " · $suffix"
             // Within each region, favour exact settlements without displacing a
             // named station or street when the query actually requests that POI.
-            val priority = (if (country == "IN") 0 else 10) + when {
+            val region = when {
+                country != "IN" -> 20
+                props.optString("state").equals("Tamil Nadu",true) -> 0
+                else -> 2
+            }
+            val priority = region + when {
                 settlement && name.equals(term, true) -> 0
-                area -> 3
-                else -> 1
+                area -> 6
+                name.equals(term,true) -> 1
+                else -> 4
             }
             priority to Stop(label,"$lat,$lon")
-        }.sortedBy { it.first }.map { it.second }.distinctBy { it.point }
+        }.sortedBy { it.first }.map { it.second }.distinctBy { it.point }.distinctBy { it.name.lowercase() to it.point.split(",").map { v -> kotlin.math.round(v.toDouble()*1000) } }.take(12)
     }
 }

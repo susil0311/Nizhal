@@ -25,6 +25,12 @@ import kotlinx.coroutines.*
 import java.time.*
 import kotlin.math.*
 
+private fun Route.distanceLabel() = if (km < 1) "${(km*1000).roundToInt()} m" else "%.1f km".format(km)
+
+private fun Language.exposureTime(s: Solar, side: Int) =
+    if (s.total < 60) "${(s.minutes(side)*60).roundToInt()}" + this("s","வி")
+    else duration(s.displayTimes[side].toDouble())
+
 private fun Language.duration(minutes: Double): String {
     if (minutes > 0.0 && minutes < 1.0) return this("<1m","<1நி")
     val n = minutes.roundToInt()
@@ -62,7 +68,7 @@ fun Results(routes: List<Route>, from: Stop, to: Stop, time: LocalDateTime,
         1 -> t("Sit right","வலப்பக்கம்")
         else -> t("Either side","இரு பக்கமும்")
     }
-    fun stats(i: Int) = "%.1f km".format(routes[i].km)+" · "+t.duration(suns[i].total/60)
+    fun stats(i: Int) = routes[i].distanceLabel()+" · "+t.duration(suns[i].total/60)
     val reason = when {
         s.exposure[2] > 99.99 -> t("No direct side sun expected","பக்கவாட்டு வெயில் இல்லை")
         s.seat == 2 -> t("Similar exposure on both sides","இருபுறமும் ஒரே அளவு வெயில்")
@@ -89,13 +95,14 @@ fun Results(routes: List<Route>, from: Stop, to: Stop, time: LocalDateTime,
             TextButton(onClick={editing=true}) { Text(t("Edit duration","நேரம் மாற்று")) }
         }
         Row {
-            Metric(Modifier.weight(1f),t("Distance","தூரம்"),"%.1f km".format(route.km))
-            Metric(Modifier.weight(1f),t("Duration","பயண நேரம்"),t.duration(s.total/60))
+            Metric(Modifier.weight(1f),t("Distance","தூரம்"),route.distanceLabel())
+            Metric(Modifier.weight(1f),if (schedules[index]==0) t("Driving time","ஓட்ட நேரம்") else t("Scheduled time","பயண நேரம்"),t.duration(s.total/60))
         }
         Row {
-            Metric(Modifier.weight(1f),t("Left exposure","இடப்புற வெயில்"),t.duration(s.minutes(0)))
-            Metric(Modifier.weight(1f),t("Right exposure","வலப்புற வெயில்"),t.duration(s.minutes(1)))
+            Metric(Modifier.weight(1f),t("Left exposure","இடப்புற வெயில்"),t.exposureTime(s,0))
+            Metric(Modifier.weight(1f),t("Right exposure","வலப்புற வெயில்"),t.exposureTime(s,1))
         }
+        Metric(Modifier.fillMaxWidth(),t("No direct side sun","இருபுறமும் வெயில் இல்லை"),t.exposureTime(s,2))
         HorizontalDivider(color=Line)
         val arrival=time.plusMinutes(s.displayedMinutes())
         Text((if (schedules[index]==0) t("Estimated arrival","வருகை மதிப்பீடு") else t("Scheduled arrival","வருகை நேரம்"))+
@@ -149,7 +156,8 @@ fun Results(routes: List<Route>, from: Stop, to: Stop, time: LocalDateTime,
     TextButton(onClick=chooseVia) { Text(t("Compare via another stop","வேறு வழியிடம் தேர்வு செய்க")) }
     Action(t("Share result","பகிர்"),Navy) {
         val report = listOf(trip,time.format(dateFormat),title(index),stats(index),seat(s),reason,
-            t("Left ","இடது ")+t.duration(s.minutes(0)),t("Right ","வலது ")+t.duration(s.minutes(1)),"Nizhal").joinToString("\n")
+            t("Left ","இடது ")+t.exposureTime(s,0),t("Right ","வலது ")+t.exposureTime(s,1),
+            t("Neither side ","இருபுறமும் வெயில் இல்லை ")+t.exposureTime(s,2),"Nizhal").joinToString("\n")
         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
             .putExtra(Intent.EXTRA_TEXT,report),null))
     }
@@ -227,7 +235,7 @@ private fun SeatComparison(s: Solar, time: LocalDateTime) {
                         .clickable { side=i }.semantics { selected=active }.padding(12.dp)) {
                         val color=if(active) ink else Color.White
                         Text(label,color=color,fontWeight=FontWeight.Bold)
-                        Text(t.duration(s.minutes(i))+t(" in sun"," வெயில்"),color=color,fontSize=14.sp)
+                        Text(t.exposureTime(s,i)+t(" in sun"," வெயில்"),color=color,fontSize=14.sp)
                     }
                 }
             }

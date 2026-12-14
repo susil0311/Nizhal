@@ -29,8 +29,8 @@ object Road {
         return Route(road,first.km+second.km,first.legs+second.legs,stop.name.substringBefore(','))
     }
 
-    fun fetch(a: Stop, b: Stop, alternatives: Boolean = true): List<Route> {
-        val points = listOf(a,b).joinToString(";") { it.coordinates() }
+    fun fetch(a: Stop, b: Stop, alternatives: Boolean = true, via: Stop? = null): List<Route> {
+        val points = listOfNotNull(a,via,b).joinToString(";") { it.coordinates() }
         val url = "https://router.project-osrm.org/route/v1/driving/$points" +
             "?alternatives=${if (alternatives) "3" else "false"}&steps=true&overview=full&geometries=geojson&annotations=duration"
         val connection = URL(url).openConnection() as HttpURLConnection
@@ -81,9 +81,12 @@ object Road {
         for (j in 0 until legs.length()) {
             val leg = legs.getJSONObject(j)
             summaries.addAll(leg.optString("summary","").split(", ").filter { it.isNotBlank() })
+            val stepTimes = mutableListOf<Pair<Int,Double>>()
             val steps = leg.optJSONArray("steps")
             if (steps != null) for (k in 0 until steps.length()) {
                 val step = steps.getJSONObject(k)
+                val count = (step.optJSONObject("geometry")?.optJSONArray("coordinates")?.length() ?: 0) - 1
+                if (count > 0) stepTimes += count to step.optDouble("duration")
                 val name = step.optString("name","").trim()
                 val ref = step.optString("ref","").substringBefore(';').trim()
                 val road = when {
@@ -94,11 +97,25 @@ object Road {
                 if (road.isNotBlank()) distances[road] = (distances[road] ?: 0.0) + step.optDouble("distance",0.0)
             }
             val times = leg.getJSONObject("annotation").getJSONArray("duration")
+            // Annotation times exclude turn costs. Keep each maneuver's delay on its own step
+            // when the step geometry matches the unsimplified annotation sequence.
+            val secondsByEdge = DoubleArray(times.length()) { times.getDouble(it) }
+            require(secondsByEdge.all { it.isFinite() && it >= 0 })
+            if (stepTimes.sumOf { it.first } == times.length() &&
+                stepTimes.all { it.second.isFinite() && it.second >= 0 }) {
+                var offset = 0
+                for ((count, duration) in stepTimes) {
+                    val range = offset until offset + count
+                    val sum = range.sumOf { secondsByEdge[it] }
+                    if (duration > 0 && sum > 0) for (edge in range) secondsByEdge[edge] *= duration / sum
+                    offset += count
+                }
+            }
             val part = mutableListOf<Leg>()
             for (i in 0 until times.length()) {
                 val a = points.getJSONArray(cursor++)
                 val b = points.getJSONArray(cursor)
-                val seconds = times.getDouble(i)
+                val seconds = secondsByEdge[i]
                 if (seconds > 0) part += Leg.between(a.getDouble(1), a.getDouble(0),
                     b.getDouble(1), b.getDouble(0), seconds)
             }
@@ -112,7 +129,9 @@ object Road {
         val timed = segments.map { it.copy(seconds=it.seconds * (total / base)) }
         val roads = distances.entries.sortedByDescending { it.value }
             .filter { it.value >= minOf(500.0, r.getDouble("distance")*.05) }.map { it.key }
-        val route = Route(summaries.take(2).joinToString(" · "),r.getDouble("distance")/1000,timed)
+        val metres = r.getDouble("distance")
+        require(metres.isFinite() && metres > 0)
+        val route = Route(summaries.take(2).joinToString(" · "),metres/1000,timed)
         return Path(route,roads,points.toString().hashCode())
     }
 }

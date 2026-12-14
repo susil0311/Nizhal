@@ -20,6 +20,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -110,13 +114,11 @@ class MainActivity : ComponentActivity() {
         ensureActive()
         delay(1050)
         val extra = runCatching {
-            val first = Road.fetch(a,via,false).first()
-            delay(1050)
-            val second = Road.fetch(via,b,false).first()
-            listOf(Road.via(first,second,via))
+            val routed = Road.fetch(a,b,alternatives=false,via=via).first()
+            listOf(routed.copy(via=via.name.substringBefore(',')))
         }.getOrDefault(emptyList())
         ensureActive()
-        direct + extra
+        direct.filterNot { route -> extra.any { it.legs == route.legs } } + extra
     }
 
     @Composable
@@ -129,22 +131,34 @@ class MainActivity : ComponentActivity() {
         var via by rememberSaveable(stateSaver=saver) { mutableStateOf(Stop()) }
         var info by remember { mutableStateOf(false) }
         var time by rememberSaveable { mutableStateOf<LocalDateTime?>(null) }
+        var departure by rememberSaveable { mutableStateOf<LocalDateTime?>(null) }
         var page by rememberSaveable { mutableIntStateOf(0) }
         var message by rememberSaveable { mutableStateOf(false) }
         fun back() { page = if (page == 5) 3 else 0 }
         BackHandler(page != 0) { back() }
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 18.dp), horizontalAlignment=Alignment.CenterHorizontally) {
             Row(Modifier.widthIn(max=600.dp).fillMaxWidth().padding(top=6.dp),verticalAlignment = Alignment.CenterVertically) {
-                Canvas(Modifier.size(29.dp)) {
-                    drawCircle(Gold)
-                    drawArc(Color(0xff285174),0f,180f,true)
-                }
-                Spacer(Modifier.width(9.dp))
-                Heading("Nizhal")
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { if (page == 0) toggle() else back() }) {
-                    Text(if (page == 0) t("தமிழ்","English") else t("Close ×","மூடு ×"))
-                }
+                if (page in listOf(1,2,4,5)) {
+                    IconButton(onClick={ back() },modifier=Modifier.semantics { contentDescription=t("Back","பின்செல்") }) {
+                        Text("‹",fontSize=34.sp)
+                    }
+                    Heading(when(page) {
+                        1 -> t("Select departure","புறப்படும் இடம்")
+                        2 -> t("Select destination","சேருமிடம்")
+                        else -> t("Travel via","வழியிடம்")
+                    })
+                } else {
+                    Canvas(Modifier.size(29.dp)) {
+                        drawCircle(Gold)
+                        drawArc(Color(0xff285174),0f,180f,true)
+                    }
+                    Spacer(Modifier.width(9.dp))
+                    Heading("Nizhal")
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { if (page == 0) toggle() else back() }) {
+                        Text(if (page == 0) t("தமிழ்","English") else t("Close ×","மூடு ×"))
+                    }
+            }
             }
             key(page) {
                 val scroll = rememberScrollState()
@@ -152,7 +166,7 @@ class MainActivity : ComponentActivity() {
                 Column(Modifier.widthIn(max=600.dp).fillMaxWidth().verticalScroll(scroll).padding(vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     when (page) {
-                        1,2,4,5 -> Search(page) { stop ->
+                        1,2,4,5 -> Search { stop ->
                             when(page) {
                                 1 -> from=stop
                                 2 -> to=stop
@@ -173,7 +187,7 @@ class MainActivity : ComponentActivity() {
                                     Text(t("Check your connection or choose different stops.","இணையம் அல்லது இடங்களைச் சரிபார்க்கவும்."))
                                     Action(t("Edit trip","மாற்று")) { page = 0 }
                                 }
-                                else -> Results(data,from,to,requireNotNull(time),via,{ page=5 },{ page=0 },{ scope.launch { scroll.animateScrollTo(0) } })
+                                else -> Results(data,from,to,requireNotNull(departure),via,{ page=5 },{ page=0 },{ scope.launch { scroll.animateScrollTo(0) } })
                             }
                         }
                         else -> {
@@ -239,7 +253,7 @@ class MainActivity : ComponentActivity() {
                                     to.point.isEmpty() -> page=2
                                     stops.distinctBy { it.coordinates() }.size != stops.size -> message=true
                                     else -> {
-                                        if(time==null) time=LocalDateTime.now().withSecond(0).withNano(0)
+                                        departure = time ?: LocalDateTime.now().withSecond(0).withNano(0)
                                         page=3
                                     }
                                 }
@@ -276,7 +290,7 @@ class MainActivity : ComponentActivity() {
 
     @Suppress("DEPRECATION")
     @Composable
-    private fun Search(mode: Int, select: (Stop) -> Unit) {
+    private fun Search(select: (Stop) -> Unit) {
         val t = LanguageMode.current
         var query by rememberSaveable { mutableStateOf("") }
 
@@ -312,7 +326,7 @@ class MainActivity : ComponentActivity() {
                 return@LaunchedEffect
             }
             status=t("Searching…","தேடுகிறது…")
-            delay(550)
+            delay(325)
             val remote = withContext(Dispatchers.IO) { runCatching { OnlinePlaces.find(q) } }
             online = remote.getOrDefault(emptyList())
             if (online.isEmpty()) {
@@ -335,25 +349,52 @@ class MainActivity : ComponentActivity() {
                 else -> t("No online matches. Add a city or district.","நகரம் அல்லது மாவட்டத்தைச் சேர்க்கவும்.")
             }
         }
-        Heading(if(mode>=4) t("Travel via","வழியிடம்") else if (mode==1) t("Depart from","புறப்படும் இடம்") else t("Travel to","சேருமிடம்"))
-        OutlinedTextField(query,{ query=it; locating=false },Modifier.fillMaxWidth(),singleLine=true,
-            label={ Text(t("City, stop, landmark or lat,lon","நகரம் அல்லது முகவரி")) },
-            trailingIcon={ if (query.isNotEmpty()) TextButton(onClick={ query="" }) { Text("×") } })
-        Action(if (locating) t("Locating…","தேடுகிறது…") else t("◎  Use current location","தற்போதைய இடம்")) {
-            permission.launch(ACCESS_COARSE_LOCATION)
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { focus.requestFocus() }
+        val tint = Muted
+        TextField(query,{ query=it; locating=false },Modifier.fillMaxWidth().focusRequester(focus),
+            singleLine=true,shape=RoundedCornerShape(32.dp),
+            colors=TextFieldDefaults.colors(focusedContainerColor=Paper,unfocusedContainerColor=Paper,
+                focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent),
+            placeholder={ Text(t("City, stop or landmark","நகரம் அல்லது நிறுத்தம்")) },
+            leadingIcon={
+                Canvas(Modifier.size(24.dp)) {
+                    drawCircle(tint,7.dp.toPx(),Offset(10.dp.toPx(),10.dp.toPx()),style=Stroke(2.dp.toPx()))
+                    drawLine(tint,Offset(15.dp.toPx(),15.dp.toPx()),Offset(21.dp.toPx(),21.dp.toPx()),2.dp.toPx())
+                }
+            },
+            trailingIcon={ if (query.isNotEmpty()) IconButton(onClick={ query=""; focus.requestFocus() },
+                modifier=Modifier.semantics { contentDescription=t("Clear","அழி") }) { Text("×",fontSize=24.sp) } })
+        OutlinedButton(onClick={permission.launch(ACCESS_COARSE_LOCATION)},enabled=!locating,
+            modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)) {
+            Text(if(locating) t("Locating…","தேடுகிறது…") else t("◎   Use current location","◎   தற்போதைய இடம்"),fontSize=16.sp)
         }
         if (locationFailed) Text(t("Location unavailable. Search manually.","இடம் கிடைக்கவில்லை."))
         if (status.isNotEmpty()) Text(status)
         if (failed) TextButton(onClick = { retry++ }) { Text(t("Retry search","மீண்டும் தேடு")) }
-        if (online.isNotEmpty()) {
-            Text(t("Online matches","இணைய முடிவுகள்"),fontWeight = FontWeight.Bold)
-            online.forEach { stop ->
-                Column(Modifier.fillMaxWidth().clickable { select(stop) }.padding(vertical=5.dp)) {
-                    Text(stop.name.substringBefore(","),fontWeight=FontWeight.SemiBold)
-                    val detail=stop.name.substringAfter(",","").trim()
-                    if(detail.isNotBlank()) Text(detail,color=Muted,fontSize=14.sp)
+        online.forEach { stop ->
+            val location = stop.name.substringBefore(" · ")
+            val kind = stop.name.substringAfter(" · ","")
+            val title = if (Stop.coordinateInput(stop.name)!=null) stop.name else location.substringBefore(",")
+            Row(Modifier.fillMaxWidth().clickable { select(stop) }.padding(horizontal=6.dp,vertical=6.dp),
+                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
+                Canvas(Modifier.size(20.dp)) {
+                    val r=size.width*.4f
+                    val top=Offset(center.x,r)
+                    drawCircle(tint,r,top)
+                    drawPath(androidx.compose.ui.graphics.Path().apply {
+                        moveTo(center.x-r*.88f,r*1.45f)
+                        lineTo(center.x,size.height)
+                        lineTo(center.x+r*.88f,r*1.45f)
+                        close()
+                    },tint)
+                    drawCircle(Color.White,r*.4f,top)
                 }
-                HorizontalDivider(color=Line)
+                Column {
+                    Text(title,fontWeight=FontWeight.Medium,fontSize=18.sp)
+                    val detail = if(kind in listOf("City","Town","Village","")) location else stop.name
+                    if(detail!=title) Text(detail,color=Muted,fontSize=14.sp,lineHeight=19.sp)
+                }
             }
         }
         Text("Photon · © OpenStreetMap contributors",fontSize = 12.sp)

@@ -1,7 +1,5 @@
 package moe.susil.nizhal
 
-import java.time.Instant
-import java.time.ZoneOffset
 import kotlin.math.*
 
 data class Leg(val lat: Double, val lon: Double, val heading: Double, val seconds: Double) {
@@ -16,14 +14,21 @@ data class Leg(val lat: Double, val lon: Double, val heading: Double, val second
 
 // Signed component of the sunlight direction along the vehicle's right axis.
 private fun component(leg: Leg, epoch: Long): Double {
-    val t = Instant.ofEpochSecond(epoch).atZone(ZoneOffset.UTC)
-    val hour = t.toLocalTime().toSecondOfDay() / 3600.0
-    val g = 2 * PI / t.toLocalDate().lengthOfYear() * (t.dayOfYear - 1 + (hour - 12) / 24)
-    val eq = 229.18 * (.000075 + .001868*cos(g) - .032077*sin(g) -
-        .014615*cos(2*g) - .040849*sin(2*g))
-    val dec = .006918 - .399912*cos(g) + .070257*sin(g) - .006758*cos(2*g) +
-        .000907*sin(2*g) - .002697*cos(3*g) + .00148*sin(3*g)
-    val h = Math.toRadians(hour*15 + leg.lon + eq/4 - 180)
+    // Julian centuries from J2000, apparent solar longitude and equation of time.
+    val t = (epoch / 86400.0 - 10957.5) / 36525.0
+    val l = Math.toRadians((280.46646 + t*(36000.76983 + .0003032*t)) % 360)
+    val m = Math.toRadians(357.52911 + t*(35999.05029 - .0001537*t))
+    val e = .016708634 - t*(.000042037 + .0000001267*t)
+    val c = sin(m)*(1.914602 - t*(.004817 + .000014*t)) +
+        sin(2*m)*(.019993 - .000101*t) + sin(3*m)*.000289
+    val omega = Math.toRadians(125.04 - 1934.136*t)
+    val lambda = l + Math.toRadians(c - .00569 - .00478*sin(omega))
+    val eps = Math.toRadians(23.43929111 - t*(46.815 + t*(.00059 - .001813*t))/3600 + .00256*cos(omega))
+    val dec = asin(sin(eps)*sin(lambda))
+    val y = tan(eps/2).pow(2)
+    val eq = y*sin(2*l) - 2*e*sin(m) + 4*e*y*sin(m)*cos(2*l) -
+        .5*y*y*sin(4*l) - 1.25*e*e*sin(2*m)
+    val h = Math.toRadians(Math.floorMod(epoch,86400L)/240.0 + leg.lon - 180) + eq
     val p = Math.toRadians(leg.lat)
     if (sin(p)*sin(dec) + cos(p)*cos(dec)*cos(h) <= 0) return 0.0
     val east = -cos(dec)*sin(h)
@@ -32,7 +37,7 @@ private fun component(leg: Leg, epoch: Long): Double {
 }
 
 class Solar(legs: List<Leg>, start: Long, scheduled: Int = 0) {
-    // Sample the midpoint of each equal time interval for the visual timeline.
+    // Each interval represents its longest exposure category.
     val timeline = IntArray(48) { 2 }
     val exposure = DoubleArray(3)
     val total: Double
@@ -43,28 +48,41 @@ class Solar(legs: List<Leg>, start: Long, scheduled: Int = 0) {
         else -> 1
     }
     fun minutes(side: Int) = total * exposure[side] / 6000
+    // Largest remainders keep rounded left + right + neither equal to the displayed trip.
+    val displayTimes by lazy {
+        val exact = DoubleArray(3) { minutes(it) }
+        val values = IntArray(3) { exact[it].toInt() }
+        val remaining = (displayedMinutes().toInt() - values.sum()).coerceIn(0,3)
+        exact.indices.sortedByDescending { exact[it] - values[it] }.take(remaining).forEach { values[it]++ }
+        values
+    }
     val best get() = min(minutes(0), minutes(1))
 
     init {
         val base = legs.sumOf { it.seconds }
         require(base > 0)
         total = if (scheduled > 0) scheduled * 60.0 else base
-        var bin = 0
+        val bins = Array(timeline.size) { DoubleArray(3) }
+        val width = total / timeline.size
         var elapsed = 0.0
         legs.forEach { leg ->
             val seconds = leg.seconds * (total / base)
-            val count = ceil(seconds / min(60.0, total / 96)).toInt().coerceAtLeast(1)
+            val count = ceil(seconds / min(15.0, total / 192)).toInt().coerceAtLeast(1)
             val dt = seconds / count
             repeat(count) {
                 val mid = elapsed + dt/2
                 val v = component(leg, start + mid.roundToLong())
                 val side = when { abs(v) < .08 -> 2; v < 0 -> 0; else -> 1 }
                 exposure[side] += 100*dt/total
-                elapsed += dt
-                while (bin < timeline.size && (bin + .5) * total / timeline.size <= elapsed) {
-                    timeline[bin++] = side
+                val end = elapsed + dt
+                val first = (elapsed / width).toInt()
+                val last = min(timeline.lastIndex, (end / width).toInt())
+                for (bin in first..last) {
+                    bins[bin][side] += min(end,(bin+1)*width) - max(elapsed,bin*width)
                 }
+                elapsed = end
             }
         }
+        bins.forEachIndexed { i, times -> timeline[i] = times.indices.maxBy { times[it] } }
     }
 }

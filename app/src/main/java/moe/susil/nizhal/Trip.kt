@@ -86,7 +86,20 @@ object Road {
                     b.getDouble(1), b.getDouble(0), seconds)
             }
             require(legs.isNotEmpty())
-            Route(leg.optString("summary", ""), r.getDouble("distance")/1000, legs)
+            // OSRM's full duration includes time omitted by per-segment annotations.
+            // Distribute the difference without changing the road geometry.
+            val sum = legs.sumOf { it.seconds }
+            val full = r.optDouble("duration").takeIf { it.isFinite() && it > 0 } ?: sum
+            val timed = legs.map { it.copy(seconds = it.seconds * (full / sum)) }
+            Route(leg.optString("summary", ""), r.getDouble("distance")/1000, timed)
         }
     }
+}
+
+// A blank field counts as zero, so entering just hours or just minutes works.
+fun scheduleMinutes(hours: String, minutes: String): Int? {
+    val h = hours.ifBlank { "0" }.toIntOrNull() ?: return null
+    val m = minutes.ifBlank { "0" }.toIntOrNull() ?: return null
+    if (h !in 0..48 || m !in 0..59) return null
+    return (h*60+m).takeIf { it in 1..2880 }
 }

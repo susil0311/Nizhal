@@ -69,6 +69,8 @@ fun Results(routes: List<Route>, from: Stop, to: Stop, time: LocalDateTime,
     Text(reason)
     Column(Modifier.fillMaxWidth().background(Sky,RoundedCornerShape(20.dp)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Text(if (schedules[index] == 0) t("Driving estimate · no live traffic or bus stops","சாலை மதிப்பீடு · போக்குவரத்து, நிறுத்தங்கள் சேர்க்கப்படவில்லை")
+             else t("Your bus schedule","நீங்கள் அளித்த பேருந்து நேரம்"),fontSize=13.sp)
         Heading(stats(index))
         repeat(2) { side ->
             Text((if (side==0) t("Left","இடது") else t("Right","வலது")) +
@@ -84,16 +86,31 @@ fun Results(routes: List<Route>, from: Stop, to: Stop, time: LocalDateTime,
     var editing by remember { mutableStateOf(false) }
     Action(t("Adjust bus travel time","பேருந்து நேரத்தை மாற்று")+" · "+t.duration(s.total/60)) { editing=true }
     if (editing) {
-        var input by remember { mutableStateOf((s.total/60).roundToInt().toString()) }
-        val minutes = input.toIntOrNull()
+        val initial = (s.total/60).roundToInt()
+        var hours by rememberSaveable { mutableStateOf((initial/60).toString()) }
+        var mins by rememberSaveable { mutableStateOf((initial%60).toString()) }
+        val minutes = scheduleMinutes(hours,mins)
         fun applyTime(n: Int) {
             schedules = schedules.copyOf().also { it[index]=n }
             editing=false
         }
-        AlertDialog(onDismissRequest={editing=false}, title={ Text(t("Trip length in minutes","பயண நேரம் (நிமிடங்கள்)")) },
-            text={ OutlinedTextField(input,{input=it},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),
-                label={ Text("1 – 2880") }) },
-            confirmButton={ TextButton(enabled=minutes!=null && minutes in 1..2880,onClick={applyTime(minutes!!)}) { Text(t("Apply","மாற்று")) } },
+        AlertDialog(onDismissRequest={editing=false}, title={ Text(t("Bus travel time","பேருந்து பயண நேரம்")) },
+            text={
+                Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Text(t("Include stops in the total for this route.","நிறுத்த நேரத்தையும் சேர்க்கவும்."))
+                    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(hours,{hours=it},Modifier.weight(1f),singleLine=true,
+                            keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),
+                            label={ Text(t("Hours","மணி")) })
+                        OutlinedTextField(mins,{mins=it},Modifier.weight(1f),singleLine=true,
+                            keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),
+                            label={ Text(t("Minutes","நிமிடம்")) })
+                    }
+                    if (minutes != null) Text(t("Arrive ","வருகை ")+time.plusMinutes(minutes.toLong()).format(dateFormat))
+                    else Text(t("Enter 1 minute to 48 hours, with minutes under 60.","1 நிமிடம் முதல் 48 மணி வரை உள்ளிடவும்."))
+                }
+            },
+            confirmButton={ TextButton(enabled=minutes!=null,onClick={minutes?.let { applyTime(it) }}) { Text(t("Apply","மாற்று")) } },
             dismissButton={ TextButton(onClick={applyTime(0)}) { Text(t("Use road estimate","சாலை மதிப்பீடு")) } })
     }
     Trace(route,s,time)

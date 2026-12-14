@@ -187,8 +187,8 @@ class MainActivity : ComponentActivity() {
                                 from = Stop("Salem","Salem"); to = Stop("Coimbatore","Coimbatore")
                                 time = LocalDate.now().plusDays(1).atTime(14,20); message = false
                             }
-                            Text(t("Android searches for places. OSRM receives route coordinates. The last trip stays on this device.",
-                                "Android இடங்களைத் தேடும். OSRM பாதை விவரங்களைப் பெறும். கடைசிப் பயணம் சாதனத்தில் சேமிக்கப்படும்."),fontSize = 13.sp)
+                            Text(t("Photon and Android search place names. OSRM receives route coordinates. The last trip stays on this device.",
+                                "Photon மற்றும் Android இடங்களைத் தேடும். OSRM பாதை விவரங்களைப் பெறும். கடைசிப் பயணம் சாதனத்தில் சேமிக்கப்படும்."),fontSize = 13.sp)
                             Text("© GeoNames · CC BY 4.0",fontSize = 13.sp)
                             TextButton(onClick = {
                                 prefs.edit().clear().putBoolean("ta",t.tamil).apply()
@@ -239,7 +239,10 @@ class MainActivity : ComponentActivity() {
                 if (stop == null) locationFailed = true else select(stop.copy(name=t("Current location","தற்போதைய இடம்")))
             }
         }
-        LaunchedEffect(query) {
+        var retry by remember { mutableIntStateOf(0) }
+        var failed by remember { mutableStateOf(false) }
+        LaunchedEffect(query, retry) {
+            failed = false
             val q = query.trim()
             online = emptyList()
             local = emptyList()
@@ -251,35 +254,54 @@ class MainActivity : ComponentActivity() {
             status = t("Searching…","தேடுகிறது…")
             local = withContext(Dispatchers.Default) { places.find(q) }
             if (local.firstOrNull()?.name == q.replace(", ",",")) { status = ""; return@LaunchedEffect }
-            delay(350)
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    check(Geocoder.isPresent())
-                    Geocoder(this@MainActivity).getFromLocationName(q,10).orEmpty()
-                        .filter { it.hasLatitude() && it.hasLongitude() }
-                        .sortedBy { it.countryCode != "IN" }
-                        .map { Stop(it.getAddressLine(0) ?: it.featureName ?: q,"${it.latitude},${it.longitude}") }
-                }
+            if (q.length < 3) {
+                status = t("Type 3 characters for online results","இணையத் தேடலுக்கு 3 எழுத்துகள் தேவை")
+                return@LaunchedEffect
             }
-            online = result.getOrDefault(emptyList())
+            delay(550)
+            val remote = withContext(Dispatchers.IO) { runCatching { OnlinePlaces.find(q) } }
+            online = remote.getOrDefault(emptyList())
+            if (online.isEmpty()) {
+                status = t("Checking device search…","சாதனத்தில் தேடுகிறது…")
+                val device = withContext(Dispatchers.IO) {
+                    runCatching {
+                        check(Geocoder.isPresent())
+                        Geocoder(this@MainActivity).getFromLocationName(q,10).orEmpty()
+                            .filter { it.hasLatitude() && it.hasLongitude() }
+                            .sortedBy { it.countryCode != "IN" }
+                            .map { Stop(it.getAddressLine(0) ?: it.featureName ?: q,"${it.latitude},${it.longitude}") }
+                    }
+                }
+                online = device.getOrDefault(emptyList())
+                failed = remote.isFailure && online.isEmpty()
+            }
             status = when {
-                online.isNotEmpty() || local.isNotEmpty() -> ""
-                result.isFailure -> t("Online search unavailable. Try coordinates.","இணையத் தேடல் கிடைக்கவில்லை.")
-                else -> t("No matches. Add the state or coordinates.","மாநிலம் அல்லது ஆயங்களை உள்ளிடவும்.")
+                failed -> t("Online search unavailable. Try again or enter coordinates.","இணையத் தேடல் கிடைக்கவில்லை. மீண்டும் முயற்சிக்கவும்.")
+                online.isNotEmpty() -> ""
+                else -> t("No online matches. Add a city or district.","நகரம் அல்லது மாவட்டத்தைச் சேர்க்கவும்.")
             }
         }
         Heading(if (origin) t("Depart from","புறப்படும் இடம்") else t("Travel to","சேருமிடம்"))
         OutlinedTextField(query,{ query=it; locating=false },Modifier.fillMaxWidth(),singleLine=true,
-            label={ Text(t("City, address or lat,lon","நகரம் அல்லது முகவரி")) },
+            label={ Text(t("City, stop, landmark or lat,lon","நகரம் அல்லது முகவரி")) },
             trailingIcon={ if (query.isNotEmpty()) TextButton(onClick={ query="" }) { Text("×") } })
         Action(if (locating) t("Locating…","தேடுகிறது…") else t("◎  Use current location","தற்போதைய இடம்")) {
             permission.launch(ACCESS_COARSE_LOCATION)
         }
         if (locationFailed) Text(t("Location unavailable. Search manually.","இடம் கிடைக்கவில்லை."))
-        (local+online).distinctBy { it.point }.forEach { stop ->
+        if (status.isNotEmpty()) Text(status)
+        if (failed) TextButton(onClick = { retry++ }) { Text(t("Retry search","மீண்டும் தேடு")) }
+        if (online.isNotEmpty()) {
+            Text(t("Online matches","இணைய முடிவுகள்"),fontWeight = FontWeight.Bold)
+            online.forEach { stop -> Action(stop.name,Color.White) { select(stop) } }
+        }
+        val offline = local.distinctBy { it.point }
+        if (offline.isNotEmpty()) Text(if (query.trim().length < 2) t("Recent","சமீபத்தியவை")
+            else t("On this device","சாதனத்தில்"),fontWeight = FontWeight.Bold)
+        offline.forEach { stop ->
             Action(stop.name,Color.White) { select(stop) }
         }
-        if (status.isNotEmpty()) Text(status)
+        Text("Photon · © OpenStreetMap contributors",fontSize = 12.sp)
     }
 }
 

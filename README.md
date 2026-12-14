@@ -8,7 +8,7 @@ Use JDK 17 and Android SDK 35. Run `bash test.sh` and `./gradlew assembleDebug` 
 
 ## Estimates and privacy
 
-Choose an Android Geocoder suggestion or use approximate network location. Use coordinates to disambiguate. The public OSRM demo receives endpoints for new routes. This is a prototype. Use your own routing service before distributing at scale. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The last successful route is reused until cleared or replaced. The optional current-location feature uses approximate network location. No analytics are collected.
+Choose a place suggestion or use approximate network location. Use coordinates to disambiguate. The public OSRM demo receives endpoints for new routes. This is a prototype. Use your own routing service before distributing at scale. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The last successful route is reused until cleared or replaced. The optional current-location feature uses approximate network location. No analytics are collected.
 
 Solar.kt approximates declination and equation of time in UTC. At timed segment midpoints it projects the solar direction onto the vehicle's right axis. Below-horizon sun or a lateral component under 0.08 counts as negligible. Differences under three percentage points give a tie. A bus is approximated by the driving route. Actual stops, weather, window geometry, rail, terrain and buildings are outside this model.
 
@@ -21,7 +21,7 @@ The bundled routes also include optional detours via Erode and Tiruppur. For oth
 
 The cabin shows the overall choice when facing forward. The tick marks the preferred side. The route outline plots north up without a basemap. Drag the time slider to see the estimated position and local sunlight direction along the road. Orange means left sun, blue means right sun and grey means little lateral sun. The timeline summarizes 24 equal intervals, so brief changes may be visible only on the route.
 
-Use Adjust bus travel time to enter 1–2880 minutes. This scales each road segment proportionally for the selected route. Other routes keep their own estimates. Use road estimate resets that adjustment. Departure comparison checks seven departures at half-hour intervals starting with the current selection. Gold marks the earliest option with the least rounded exposure on the cooler side. The projection assumes clear skies and a fixed route. The slider simulates progress and does not track the phone.
+Use Adjust bus travel time to enter hours and minutes (up to 48 hours). This scales each road segment proportionally for the selected route. Other routes keep their own estimates. Use road estimate resets that adjustment. Departure comparison checks seven departures at half-hour intervals starting with the current selection. Gold marks the earliest option with the least rounded exposure on the cooler side. The projection assumes clear skies and a fixed route. The slider simulates progress and does not track the phone.
 
 ## Kotlin migration · 0.4.0
 
@@ -34,3 +34,9 @@ The app uses Kotlin 2.0.21, Jetpack Compose and Material 3. The application ID, 
 - PlannerTest.kt covers search aliases, direction, scheduled travel times and the bundled routes.
 
 Run `./gradlew :app:testDebugUnitTest :app:assembleDebug`. The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+
+## 0.4.1 · Search and journey duration
+
+After a short pause, searches of at least three characters go to [Photon](https://photon.komoot.io/) for streets, landmarks and transit stops. Android Geocoder provides fallback results. The app lists offline cities separately. Completed coordinate pairs are handled locally. Search data © OpenStreetMap contributors. Public geocoding and routing services are intended for light prototype use.
+
+The default time uses OSRM's full driving duration. Segment annotations are normalized to that duration. The estimate excludes live traffic and scheduled bus stops. Different route shapes, start points and speed assumptions can produce different estimates across apps. To use a timetable, select **Adjust bus travel time**, enter hours and minutes including stops, and check the arrival preview. The adjustment applies only to the selected route. **Use road estimate** restores the default.

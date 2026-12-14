@@ -48,4 +48,29 @@ class PlannerTest {
             }
         }
     }
+
+    @Test fun completeRoadTimeAndBusOverride() {
+        val route = Road.parse(File(assets,"salem.json").readText()).first()
+        assertEquals(7996.0, Solar(route.legs,morning).total,.001)
+        assertEquals(185, scheduleMinutes("3","05"))
+        assertEquals(11100.0, Solar(route.legs,morning,185).total,.001)
+        assertNull(scheduleMinutes("1","60"))
+        assertNull(scheduleMinutes("48","1"))
+        assertNull(scheduleMinutes("","0"))
+        assertEquals(45,scheduleMinutes("","45"))
+    }
+
+    @Test fun onlineLandmarksAndCoordinateOrder() {
+        val response = """{"features":[
+            {"properties":{"name":"Central","countrycode":"US"},"geometry":{"coordinates":[-75,42]}},
+            {"properties":{"name":"Chennai Central","locality":"Periamet","countrycode":"IN"},
+             "geometry":{"coordinates":[80.274102,13.0845528]}},
+            {"properties":{},"geometry":{"coordinates":[23,200]}}
+        ]}"""
+        val stops = OnlinePlaces.parse(response)
+        assertEquals(2,stops.size)
+        assertEquals("Chennai Central, Periamet", stops.first().name)
+        assertEquals("13.0845528,80.274102", stops.first().point)
+        assertEquals("80.274102,13.0845528", stops.first().coordinates())
+    }
 }

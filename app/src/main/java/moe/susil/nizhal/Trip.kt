@@ -57,13 +57,19 @@ data class Route(val summary: String, val km: Double, val legs: List<Leg>)
 object Road {
     fun fetch(a: Stop, b: Stop): String {
         val url = "https://router.project-osrm.org/route/v1/driving/${a.coordinates()};${b.coordinates()}" +
-            "?alternatives=true&overview=full&geometries=geojson&annotations=duration"
+            "?alternatives=true&steps=true&overview=full&geometries=geojson&annotations=duration"
         val connection = URL(url).openConnection() as HttpURLConnection
         return try {
             connection.connectTimeout = 12000
             connection.readTimeout = 16000
             connection.setRequestProperty("User-Agent", "Nizhal/0.4 Android")
-            connection.inputStream.bufferedReader().use { it.readText() }
+            val response = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            val routes = response.getJSONArray("routes")
+            // Retain the road summary, but discard duplicate turn geometry before caching.
+            repeat(routes.length()) { i ->
+                routes.getJSONObject(i).getJSONArray("legs").getJSONObject(0).remove("steps")
+            }
+            response.toString()
         } finally {
             connection.disconnect()
         }

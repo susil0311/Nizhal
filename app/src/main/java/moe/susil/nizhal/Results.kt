@@ -24,6 +24,7 @@ import kotlin.math.*
 private val colors = listOf(Color(0xffbc6114),Color(0xff3168ba),Color(0xff96a5b8))
 
 private fun Language.duration(minutes: Double): String {
+    if (minutes > 0.0 && minutes < 1.0) return this("<1m","<1நி")
     val n = minutes.roundToInt()
     return (if (n >= 60) "${n/60}" + this("h ","ம ") else "") + "${n%60}" + this("m","நி")
 }
@@ -47,7 +48,8 @@ fun Results(routes: List<Route>, from: Stop, to: Stop, time: LocalDateTime,
     }
     if (suns.size != routes.size) { Loading(); return }
     val s = suns[index]
-    val trip = "${from.name} → ${to.name}".replace(", Tamil Nadu, India","")
+    fun shortName(stop: Stop) = stop.name.replace(", Tamil Nadu, India","").removeSuffix(" · Town").removeSuffix(" · City")
+    val trip = "${shortName(from)} → ${shortName(to)}"
     fun title(i: Int) = routes[i].summary.let {
         if (it.isBlank()) t("Route ","பாதை ") + (i+1) else t("Via ","வழி ") + it
     }
@@ -63,7 +65,8 @@ fun Results(routes: List<Route>, from: Stop, to: Stop, time: LocalDateTime,
         else -> t.duration(abs(s.minutes(0)-s.minutes(1))) + t(" less sun facing forward"," குறைவான வெயில்")
     }
     Heading(trip)
-    Text(time.format(dateFormat)+" · "+title(index))
+    Text(time.format(dateFormat))
+    Text(title(index),fontSize=14.sp)
     Cabin(s,seat(s))
     Heading(seat(s))
     Text(reason)
@@ -78,9 +81,10 @@ fun Results(routes: List<Route>, from: Stop, to: Stop, time: LocalDateTime,
             LinearProgressIndicator(progress={ (s.exposure[side]/100).toFloat() },
                 modifier=Modifier.fillMaxWidth(), color=colors[side], trackColor=Color.White)
         }
+        if (s.minutes(2) >= .5) Text(t("Little or no side sun · ","பக்கவாட்டு வெயில் குறைவு · ")+t.duration(s.minutes(2)),fontSize=14.sp)
         Text(t("Sunlight timeline","வெயில் நேரம்"))
         Row { s.timeline.forEach { Box(Modifier.weight(1f).height(16.dp).background(colors[it])) } }
-        Text(time.format(clock)+" → "+time.plusSeconds(s.total.roundToLong()).format(dateFormat))
+        Text(time.format(clock)+" → "+time.plusMinutes(s.displayedMinutes()).format(dateFormat))
         Text(t("Orange · left sun   Blue · right sun   Grey · little","ஆரஞ்சு · இடது   நீலம் · வலது   சாம்பல் · குறைவு"),fontSize=13.sp)
     }
     var editing by remember { mutableStateOf(false) }
@@ -185,7 +189,7 @@ private fun Trace(route: Route, s: Solar, time: LocalDateTime) {
         1 -> t("Sun on right","வலப்புற வெயில்")
         else -> t("Little side sun","குறைந்த வெயில்")
     }
-    Text(time.plusSeconds((progress*s.total).roundToLong()).format(clock)+" · "+light)
+    Text(time.plusMinutes(s.displayedMinutes(progress.toDouble())).format(clock)+" · "+light)
     Slider(progress,{progress=it},Modifier.semantics { contentDescription=t("Journey progress","பயண முன்னேற்றம்") })
     Text(t("Green start · Navy finish · Yellow marker","பச்சை தொடக்கம் · நீலம் முடிவு · மஞ்சள் இடம்"),fontSize=13.sp)
 }

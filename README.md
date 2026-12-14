@@ -40,3 +40,9 @@ Run `./gradlew :app:testDebugUnitTest :app:assembleDebug`. The APK is written to
 After a short pause, searches of at least three characters go to [Photon](https://photon.komoot.io/) for streets, landmarks and transit stops. Android Geocoder provides fallback results. The app lists offline cities separately. Completed coordinate pairs are handled locally. Search data © OpenStreetMap contributors. Public geocoding and routing services are intended for light prototype use.
 
 The default time uses OSRM's full driving duration. Segment annotations are normalized to that duration. The estimate excludes live traffic and scheduled bus stops. Different route shapes, start points and speed assumptions can produce different estimates across apps. To use a timetable, select **Adjust bus travel time**, enter hours and minutes including stops, and check the arrival preview. The adjustment applies only to the selected route. **Use road estimate** restores the default.
+
+## 0.4.2 · Place and route identification
+
+Online search prioritizes exact town, city and village matches over administrative areas. Place type labels distinguish locations with the same name. Check the start and finish before comparing estimates. A district centre can be many kilometres from a bus terminal. Old selections without a place type remain in Recent but are no longer preselected.
+
+New online routes request a road summary. Arrival and the slider use the same minute rounding as the trip duration. Exposure calculations still use fractional seconds. Positive exposures below one minute display as <1m.

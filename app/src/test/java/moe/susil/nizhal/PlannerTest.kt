@@ -73,4 +73,26 @@ class PlannerTest {
         assertEquals("13.0845528,80.274102", stops.first().point)
         assertEquals("80.274102,13.0845528", stops.first().coordinates())
     }
+
+    @Test fun townsOutrankDistrictsWithIdenticalNames() {
+        for ((name,type) in listOf("Namakkal" to "town", "Salem" to "city")) {
+            val raw = """{"features":[
+                {"properties":{"type":"county","name":"$name","countrycode":"IN","extra":{"admin_level":"5"}},
+                 "geometry":{"coordinates":[78.118604,11.3033889]}},
+                {"properties":{"type":"city","osm_value":"$type","name":"$name","countrycode":"IN"},
+                 "geometry":{"coordinates":[78.16787,11.2191692]}}
+            ]}"""
+            val stops = OnlinePlaces.parse(raw,name.lowercase())
+            assertEquals("11.2191692,78.16787",stops.first().point)
+            assertTrue(stops.first().name.endsWith(type, ignoreCase = true))
+            assertTrue(stops.last().name.endsWith("District"))
+        }
+    }
+
+    @Test fun arrivalMatchesDisplayedTripDuration() {
+        val sun = Solar(listOf(north.copy(seconds=2994.5)), morning)
+        assertEquals(50L, sun.displayedMinutes())
+        assertEquals(50L, sun.displayedMinutes(1.0))
+        assertEquals(0L, sun.displayedMinutes(0.0))
+    }
 }

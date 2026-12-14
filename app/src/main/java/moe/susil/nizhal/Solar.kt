@@ -37,6 +37,7 @@ class Solar(legs: List<Leg>, start: Long, scheduled: Int = 0) {
     val sides = IntArray(legs.size)
     private val ends = DoubleArray(legs.size)
     val total: Double
+    fun displayedMinutes(fraction: Double = 1.0) = (total * fraction / 60).roundToLong()
     val seat get() = when {
         abs(exposure[0] - exposure[1]) < 3 -> 2
         exposure[0] < exposure[1] -> 0

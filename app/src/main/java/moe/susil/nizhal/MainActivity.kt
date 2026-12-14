@@ -69,10 +69,21 @@ fun SkyIcon(night: Boolean) {
 class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences("trip", MODE_PRIVATE) }
     private val places by lazy { Places(assets.open("india.tsv")) }
+    // Old Photon records lack feature types and may represent district centroids.
+    // Keep them in Recent, but require explicit selection before routing again.
+    private fun initialStop(i: Int) = if (prefs.getBoolean("typedStops",false)) saved(i) else Stop()
     private fun saved(i: Int) = Stop(prefs.getString("name$i","").orEmpty(), prefs.getString("point$i","").orEmpty())
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        if (android.os.Build.VERSION.SDK_INT < 35) {
+            window.statusBarColor = 0xfffffcf6.toInt()
+            window.navigationBarColor = 0xfffffcf6.toInt()
+        }
+        androidx.core.view.WindowCompat.getInsetsController(window,window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
         setContent {
             var tamil by remember { mutableStateOf(prefs.getBoolean("ta",false)) }
             MaterialTheme(colorScheme = lightColorScheme(primary = Navy, background = Paper, onBackground = Navy)) {
@@ -96,7 +107,7 @@ class MainActivity : ComponentActivity() {
         }
         val result = Road.parse(raw)
         ensureActive()
-        val edit = prefs.edit().putString("a",a.point).putString("b",b.point)
+        val edit = prefs.edit().putBoolean("typedStops",true).putString("a",a.point).putString("b",b.point)
         listOf(a,b).forEachIndexed { i, stop ->
             edit.putString("name$i",stop.name).putString("point$i",stop.point)
         }
@@ -109,8 +120,8 @@ class MainActivity : ComponentActivity() {
         val t = LanguageMode.current
         val saver = remember { androidx.compose.runtime.saveable.listSaver<Stop,String>(
             save = { listOf(it.name,it.point) }, restore = { Stop(it[0],it[1]) }) }
-        var from by rememberSaveable(stateSaver = saver) { mutableStateOf(saved(0)) }
-        var to by rememberSaveable(stateSaver = saver) { mutableStateOf(saved(1)) }
+        var from by rememberSaveable(stateSaver = saver) { mutableStateOf(initialStop(0)) }
+        var to by rememberSaveable(stateSaver = saver) { mutableStateOf(initialStop(1)) }
         var time by rememberSaveable { mutableStateOf<LocalDateTime?>(null) }
         var page by rememberSaveable { mutableIntStateOf(0) }
         var message by rememberSaveable { mutableStateOf(false) }
@@ -249,6 +260,9 @@ class MainActivity : ComponentActivity() {
             status = ""
             if (q.length < 2) {
                 local = listOf(saved(0),saved(1)).filter { it.point.isNotBlank() }
+                if (local.isNotEmpty() && !prefs.getBoolean("typedStops",false))
+                    status = t("Older results may be district centres. Search again for the town.",
+                        "பழைய முடிவுகள் மாவட்ட மையமாக இருக்கலாம். ஊரை மீண்டும் தேடவும்.")
                 return@LaunchedEffect
             }
             status = t("Searching…","தேடுகிறது…")

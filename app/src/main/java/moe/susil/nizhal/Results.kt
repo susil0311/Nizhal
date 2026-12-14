@@ -3,6 +3,8 @@ package moe.susil.nizhal
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -75,11 +77,11 @@ fun Results(routes: List<Route>, from: Stop, to: Stop, time: LocalDateTime,
         Text(t("Could not route via ","வழியாகப் பாதை கிடைக்கவில்லை · ")+via.name+
             t(". Showing direct options.",". நேரடி வழிகள் மட்டும்."),color=MaterialTheme.colorScheme.error)
     }
-    Cabin(s,seat(s))
     Text(seat(s),fontSize=32.sp,fontWeight=FontWeight.Bold,textAlign=TextAlign.Center)
     Text(reason,color=Muted,textAlign=TextAlign.Center)
+    SeatComparison(s,time)
     var editing by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().border(1.dp,Line,RoundedCornerShape(20.dp)).padding(18.dp),
+    Column(Modifier.fillMaxWidth().background(Paper,RoundedCornerShape(24.dp)).padding(18.dp),
         verticalArrangement=Arrangement.spacedBy(15.dp)) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,
             verticalAlignment=Alignment.CenterVertically) {
@@ -132,7 +134,7 @@ fun Results(routes: List<Route>, from: Stop, to: Stop, time: LocalDateTime,
         routes.forEachIndexed { i,_ ->
             val active=i==index
             val shape=RoundedCornerShape(16.dp)
-            Row(Modifier.fillMaxWidth().clip(shape).background(if(active) Color(0xfffff8e2) else Paper)
+            Row(Modifier.fillMaxWidth().clip(shape).background(if(active) Sky else Paper)
                 .border(if(active) 2.dp else 1.dp,if(active) Color(0xffdfac24) else Line,shape)
                 .clickable { index=i; scrollUp() }.semantics { selected=active }.padding(15.dp),
                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -151,7 +153,7 @@ fun Results(routes: List<Route>, from: Stop, to: Stop, time: LocalDateTime,
         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
             .putExtra(Intent.EXTRA_TEXT,report),null))
     }
-    Action(t("Plan another trip","மற்றொரு பயணம்"),Color.White,click=close)
+    Action(t("Plan another trip","மற்றொரு பயணம்"),Paper,click=close)
     Text(t("Driving estimate without live traffic. Weather and stops can change exposure.",
         "போக்குவரத்து சேர்க்கப்படவில்லை. வானிலையும் நிறுத்தங்களும் வெயில் நேரத்தை மாற்றலாம்."),color=Muted,fontSize=13.sp)
     TextButton(onClick={ context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://www.openstreetmap.org/copyright"))) }) {
@@ -168,59 +170,84 @@ private fun Metric(modifier: Modifier,label: String,value: String) {
 }
 
 @Composable
-private fun Cabin(s: Solar, description: String) {
-    Canvas(Modifier.fillMaxWidth().aspectRatio(1.88f).clip(RoundedCornerShape(22.dp))
-        .semantics { contentDescription=description }) {
-        val dim = s.exposure[2]>99.99
-        val w = size.width/360
-        val h = size.height/192
-        fun p(x: Number,y: Number) = Offset(x.toFloat()*w,y.toFloat()*h)
-        fun shape(color: Color,vararg xy: Int) {
-            val path = Path()
-            path.moveTo(xy[0]*w,xy[1]*h)
-            for (i in 2 until xy.size step 2) path.lineTo(xy[i]*w,xy[i+1]*h)
-            path.close()
-            drawPath(path,color)
-        }
-        drawRect(Brush.verticalGradient(if(dim) listOf(Navy,Color(0xff586e98))
-            else listOf(Color(0xff69b8df),Color(0xffffecca)),endY=110*h))
-        shape(Color(0xff7693aa),0,80,36,69,86,94,118,82,180,102,238,83,294,95,360,70,360,136,0,136)
-        shape(Color(0xff476481),0,96,47,89,88,104,137,98,215,110,290,84,360,100,360,145,0,145)
-        drawRect(Navy,p(0,113),Size(360*w,79*h))
-        shape(Color(0xff496482),141,113,219,113,261,192,99,192)
-        shape(Navy,0,0,360,0,224,68,136,68)
-        shape(Color(0xff658299),61,0,299,0,211,60,149,60)
-        shape(Color(0xffb3c7d4),96,0,264,0,205,55,155,55)
-        repeat(2) { side ->
-            fun x(a:Int) = if(side==0) a else 360-a
-            val sunny = s.seat!=2 && side!=s.seat
-            drawLine(Navy,p(x(0),6),p(x(140),66),10*w)
-            drawLine(Navy,p(x(0),137),p(x(140),116),16*w)
-            for (a in listOf(8,69,109,140)) drawLine(Navy,p(x(a),a*.4+8),p(x(a),134-a*.14),6*w)
-            if (sunny) {
-                val sun = p(x(42),80)
-                drawCircle(Brush.radialGradient(listOf(Color.White,Gold.copy(alpha=.65f),Color.Transparent),
-                    sun,108*w),108*w,sun)
-                drawCircle(Color.White,12*w,sun)
-                shape(Gold.copy(alpha=.28f),x(20),93,x(64),90,x(252),192,x(161),192)
-            }
-            repeat(4) { i ->
-                val k = .42f+i*i*.098f
-                val pos = p(x(131-i*i*8),105+i*i*4)
-                fun cushion(color:Color, half:Int, top:Int, height:Int) {
-                    drawRoundRect(color,pos+p(-half*k,top*k),Size(half*2*k*w,height*k*h),CornerRadius(8*k*w))
+private fun SeatComparison(s: Solar, time: LocalDateTime) {
+    val t = LanguageMode.current
+    var side by remember(s) { mutableIntStateOf(if (s.seat == 2) 0 else s.seat) }
+    val labels = listOf(t("Left","இடது"), t("Right","வலது"))
+    val mint = Color(0xff83e3d0)
+    val ink = Color(0xff102338)
+    val shade = (100 - s.exposure[side]).roundToInt().coerceIn(0,100)
+    val light by androidx.compose.animation.core.animateFloatAsState(
+        if (s.seat == 0) .96f else .04f, label="Sun position")
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+        .background(Brush.verticalGradient(listOf(Color(0xff203e59),ink))).padding(18.dp),
+        verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        CompositionLocalProvider(LocalContentColor provides Color.White) {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(t("Facing forward","முன்னோக்கி அமரும்போது"),fontSize=14.sp)
+                    Text("$shade%",fontSize=42.sp,lineHeight=52.sp,fontWeight=FontWeight.Bold,color=mint)
+                    Text(t("of the trip without direct side sun","பக்கவாட்டு வெயில் இல்லாத பயண நேரம்"),fontSize=14.sp)
                 }
-                cushion(Color(0xffcadbe2),41,-9,64)
-                cushion(if(sunny) Color(0xffb16c3c) else Color(0xff315377),39,-7,64)
-                cushion(if(sunny) Color(0xfff5be7b) else Color(0xff6c91b4),25,-7,13)
-                cushion(Navy.copy(alpha=.3f),27,15,27)
+                Canvas(Modifier.width(116.dp).height(152.dp).pointerInput(s) {
+                    detectTapGestures { side = if (it.x < size.width / 2f) 0 else 1 }
+                }) {
+                    val u=size.height/152
+                    fun block(x:Int,y:Int,w:Int,h:Int,c:Color,r:Int=4) {
+                        drawRoundRect(c,Offset(x*u,y*u),Size(w*u,h*u),CornerRadius(r*u))
+                    }
+                    if(s.seat!=2) {
+                        val pos=Offset(size.width*light,size.height*.44f)
+                        drawCircle(Brush.radialGradient(listOf(Gold.copy(.68f),Color.Transparent),pos,58*u),58*u,pos)
+                        drawCircle(Gold,5*u,pos)
+                    }
+                    block(17,2,82,148,Color(0xffdee9f1),18)
+                    block(21,6,74,140,ink,15)
+                    block(28,11,60,9,Color(0xff78b8ce))
+                    for (i in 0..1) {
+                        val selected = i==side
+                        val x=25+i*38
+                        if(selected) block(x-2,24,32,118,mint.copy(.22f),7)
+                        repeat(5) { row ->
+                            repeat(2) { col ->
+                                val y=28+row*23
+                                val seatX=x+col*15
+                                block(seatX,y,13,16,if(selected) mint else Color(0xff718ba1))
+                                block(seatX,y+11,13,5,ink.copy(.42f),2)
+                            }
+                        }
+                    }
+                }
             }
-        }
-        if (s.seat!=2) {
-            val x = if(s.seat==0) 59 else 301
-            drawCircle(Color.White,15*w,p(x,152))
-            drawLine(Navy,p(x-6,152),p(x-1,157),3*w,StrokeCap.Round)
-            drawLine(Navy,p(x-1,157),p(x+7,147),3*w,StrokeCap.Round)
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                labels.forEachIndexed { i,label ->
+                    val active=side==i
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                        .background(if(active) mint else Color.White.copy(.11f))
+                        .clickable { side=i }.semantics { selected=active }.padding(12.dp)) {
+                        val color=if(active) ink else Color.White
+                        Text(label,color=color,fontWeight=FontWeight.Bold)
+                        Text(t.duration(s.minutes(i))+t(" in sun"," வெயில்"),color=color,fontSize=14.sp)
+                    }
+                }
+            }
+            Text(if (side == 0) t("Sunlight on the left","இடப்புற வெயில் நேரம்")
+                else t("Sunlight on the right","வலப்புற வெயில் நேரம்"),fontWeight=FontWeight.SemiBold)
+            Canvas(Modifier.fillMaxWidth().height(24.dp)) {
+                val step=size.width/s.timeline.size
+                s.timeline.forEachIndexed { i, sun ->
+                    drawRoundRect(if(sun==side) Gold else mint,Offset(i*step,0f),
+                        Size(step*.77f,size.height),CornerRadius(step*.35f))
+                }
+            }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                Text(time.format(clock),fontSize=13.sp)
+                Text(time.plusMinutes(s.displayedMinutes()).format(clock),fontSize=13.sp)
+            }
+            Row(horizontalArrangement=Arrangement.spacedBy(16.dp)) {
+                Text(t("● Sun","● வெயில்"),color=Gold,fontSize=14.sp)
+                Text(t("● Shade","● நிழல்"),color=mint,fontSize=14.sp)
+            }
         }
     }
 }

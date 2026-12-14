@@ -19,6 +19,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
@@ -27,12 +29,12 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.*
 import kotlin.coroutines.resume
 
-val Navy = Color(0xff18294a)
-val Sky = Color(0xffe4efff)
-val Gold = Color(0xffffcf54)
-val Paper = Color.White
-val Line = Color(0xffe0e4eb)
-val Muted = Color(0xff586477)
+val Navy: Color @Composable get() = MaterialTheme.colorScheme.primary
+val Sky: Color @Composable get() = MaterialTheme.colorScheme.primaryContainer
+val Gold = Color(0xffffc358)
+val Paper: Color @Composable get() = MaterialTheme.colorScheme.surface
+val Line: Color @Composable get() = MaterialTheme.colorScheme.outlineVariant
+val Muted: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 val dateFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, d MMM · h:mm a")
 val clock: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 class Language(val tamil: Boolean) {
@@ -45,8 +47,8 @@ fun Action(text: String, color: Color = Sky, click: () -> Unit) {
     Button(onClick = click, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
         shape = RoundedCornerShape(18.dp),
         colors = ButtonDefaults.buttonColors(containerColor = color,
-            contentColor = if (color == Navy) Color.White else Navy)) {
-        Text(text, fontSize = 16.sp)
+            contentColor = if (color == Navy) MaterialTheme.colorScheme.onPrimary else Navy)) {
+        Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -55,12 +57,14 @@ fun Heading(text: String) = Text(text, fontSize = 22.sp, fontWeight = FontWeight
 
 @Composable
 fun SkyIcon(night: Boolean) {
+    val ink = Navy
+    val paper = Paper
     val pulse = rememberInfiniteTransition(label = "Sky")
     val scale by pulse.animateFloat(.89f,1f,infiniteRepeatable(tween(1400), RepeatMode.Reverse), label = "Sun")
     Canvas(Modifier.size(110.dp)) {
         val radius = 34.dp.toPx() * scale
-        drawCircle(if (night) Navy else Gold, radius)
-        if (night) drawCircle(Paper, radius, center.copy(x = center.x + radius*.4f, y = center.y - radius*.3f))
+        drawCircle(if (night) ink else Gold, radius)
+        if (night) drawCircle(paper, radius, center.copy(x = center.x + radius*.4f, y = center.y - radius*.3f))
         else repeat(12) {
             val angle = it * Math.PI / 6
             val delta = androidx.compose.ui.geometry.Offset(kotlin.math.cos(angle).toFloat(), kotlin.math.sin(angle).toFloat())
@@ -73,14 +77,7 @@ class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences("trip", MODE_PRIVATE) }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        if (android.os.Build.VERSION.SDK_INT < 35) {
-            window.statusBarColor = android.graphics.Color.WHITE
-            window.navigationBarColor = android.graphics.Color.WHITE
-        }
-        androidx.core.view.WindowCompat.getInsetsController(window,window.decorView).apply {
-            isAppearanceLightStatusBars = true
-            isAppearanceLightNavigationBars = true
-        }
+        enableEdgeToEdge()
         // Remove legacy route data while retaining the language preference.
         if (prefs.contains("road") || prefs.contains("name0")) {
             val tamil = prefs.getBoolean("ta",false)
@@ -88,9 +85,18 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             var tamil by remember { mutableStateOf(prefs.getBoolean("ta",false)) }
-            MaterialTheme(colorScheme = lightColorScheme(primary = Navy, background = Paper, onBackground = Navy)) {
+            val scheme = if (isSystemInDarkTheme()) darkColorScheme(
+                primary=Gold, onPrimary=Color(0xff172339), primaryContainer=Color(0xff253247),
+                background=Color.Black, surface=Color(0xff121c2b), onSurface=Color(0xffeff5ff),
+                onSurfaceVariant=Color(0xffb4c1d4), outlineVariant=Color(0xff354359)
+            ) else lightColorScheme(
+                primary=Color(0xff132e4a), onPrimary=Color.White, primaryContainer=Color(0xffe0effb),
+                background=Color(0xfff1f5fa), surface=Color.White, onSurface=Color(0xff112840),
+                onSurfaceVariant=Color(0xff51657c), outlineVariant=Color(0xffdbe4ed)
+            )
+            MaterialTheme(colorScheme = scheme) {
                 CompositionLocalProvider(LanguageMode provides Language(tamil)) {
-                    Surface(Modifier.fillMaxSize(),color = Paper, contentColor = Navy) {
+                    Surface(Modifier.fillMaxSize(),color = scheme.background, contentColor = scheme.onSurface) {
                         Planner { tamil = !tamil; prefs.edit().putBoolean("ta",tamil).apply() }
                     }
                 }
@@ -127,9 +133,14 @@ class MainActivity : ComponentActivity() {
         var message by rememberSaveable { mutableStateOf(false) }
         fun back() { page = if (page == 5) 3 else 0 }
         BackHandler(page != 0) { back() }
-        Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 21.dp)) {
-            Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-                Heading("◒  Nizhal")
+        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 18.dp), horizontalAlignment=Alignment.CenterHorizontally) {
+            Row(Modifier.widthIn(max=600.dp).fillMaxWidth().padding(top=6.dp),verticalAlignment = Alignment.CenterVertically) {
+                Canvas(Modifier.size(29.dp)) {
+                    drawCircle(Gold)
+                    drawArc(Color(0xff285174),0f,180f,true)
+                }
+                Spacer(Modifier.width(9.dp))
+                Heading("Nizhal")
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { if (page == 0) toggle() else back() }) {
                     Text(if (page == 0) t("தமிழ்","English") else t("Close ×","மூடு ×"))
@@ -138,7 +149,7 @@ class MainActivity : ComponentActivity() {
             key(page) {
                 val scroll = rememberScrollState()
                 val scope = rememberCoroutineScope()
-                Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(vertical = 14.dp),
+                Column(Modifier.widthIn(max=600.dp).fillMaxWidth().verticalScroll(scroll).padding(vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     when (page) {
                         1,2,4,5 -> Search(page) { stop ->
@@ -166,48 +177,59 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         else -> {
-                            val hour = LocalTime.now().hour
-                            SkyIcon(hour !in 6..17)
-                            Text(when {
-                                hour < 12 -> t("Good morning","காலை வணக்கம்")
-                                hour < 17 -> t("Good afternoon","மதிய வணக்கம்")
-                                else -> t("Good evening","மாலை வணக்கம்")
-                            },fontSize=30.sp,fontWeight=FontWeight.Bold)
-                            Text(t("Where are you headed?","எங்கே செல்கிறீர்கள்?"),color=Muted)
-                            Spacer(Modifier.height(4.dp))
-                            Row(Modifier.fillMaxWidth().border(1.dp,Line,RoundedCornerShape(20.dp)).padding(12.dp),
-                                verticalAlignment=Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    listOf(from,to).forEachIndexed { i,stop ->
-                                        if(i==1) HorizontalDivider(color=Line)
-                                        Column(Modifier.fillMaxWidth().clickable { page=i+1 }.padding(10.dp)) {
-                                            Text(if(i==0) t("From","புறப்படும் இடம்") else t("To","சேருமிடம்"),color=Muted,fontSize=13.sp)
-                                            Text(stop.name.ifBlank { t("Choose place","இடத்தைத் தேர்வு செய்") },
-                                                fontSize=17.sp,fontWeight=FontWeight.Medium)
+                            var hour by remember { mutableIntStateOf(LocalTime.now().hour) }
+                            LaunchedEffect(Unit) {
+                                while (isActive) {
+                                    delay(60000)
+                                    hour = LocalTime.now().hour
+                                }
+                            }
+                            Landscape(hour)
+                            val card = RoundedCornerShape(26.dp)
+                            Column(Modifier.fillMaxWidth().shadow(6.dp,card).background(Paper,card).padding(14.dp)) {
+                                Row(Modifier.fillMaxWidth(),
+                                    verticalAlignment=Alignment.CenterVertically) {
+                                    Canvas(Modifier.width(24.dp).height(88.dp)) {
+                                        val start = center.copy(y=9.dp.toPx())
+                                        val end = center.copy(y=size.height-9.dp.toPx())
+                                        drawLine(Color(0xff9aafc4),start,end,1.5.dp.toPx())
+                                        drawCircle(Color(0xff398ec3),6.dp.toPx(),start)
+                                        drawCircle(Gold,6.dp.toPx(),end)
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        listOf(from,to).forEachIndexed { i,stop ->
+                                            if(i==1) HorizontalDivider(color=Line)
+                                            Column(Modifier.fillMaxWidth().clickable { page=i+1 }.padding(10.dp)) {
+                                                Text(if(i==0) t("From","புறப்படும் இடம்") else t("To","சேருமிடம்"),color=Muted,fontSize=13.sp)
+                                                Text(stop.name.ifBlank { t("Choose place","இடத்தைத் தேர்வு செய்") },
+                                                    fontSize=17.sp,fontWeight=FontWeight.Medium)
+                                            }
                                         }
                                     }
+                                    var turns by remember { mutableIntStateOf(0) }
+                                    val angle by animateFloatAsState(turns*180f,label="Swap")
+                                    FilledTonalIconButton(onClick={ val old=from; from=to; to=old; turns++ },
+                                        modifier=Modifier.semantics { contentDescription=t("Swap stops","இடங்களை மாற்று") }) {
+                                        Text("⇅",Modifier.rotate(angle),fontSize=24.sp)
+                                    }
                                 }
-                                TextButton(onClick={ val old=from; from=to; to=old },
-                                    modifier=Modifier.semantics { contentDescription=t("Swap stops","இடங்களை மாற்று") }) {
-                                    Text("⇅",fontSize=24.sp)
+                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                                    TextButton(onClick={page=4},modifier=Modifier.weight(1f)) {
+                                        Text(if(via.point.isEmpty()) t("+ Compare via a stop","＋ வழியிடத்தைச் சேர்")
+                                            else t("Via ","வழி ")+via.name)
+                                    }
+                                    if(via.point.isNotEmpty()) TextButton(onClick={via=Stop()}) { Text(t("Remove","நீக்கு")) }
                                 }
-                            }
-                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                                TextButton(onClick={page=4},modifier=Modifier.weight(1f)) {
-                                    Text(if(via.point.isEmpty()) t("+ Compare via a stop","＋ வழியிடத்தைச் சேர்")
-                                        else t("Via ","வழி ")+via.name)
+                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                                    TextButton(modifier=Modifier.weight(1f),onClick={
+                                        val d = time ?: LocalDateTime.now()
+                                        DatePickerDialog(this@MainActivity,{ _,y,m,day ->
+                                            TimePickerDialog(this@MainActivity,{ _,h,min -> time = LocalDateTime.of(y,m+1,day,h,min) },
+                                                d.hour,d.minute,false).show()
+                                        },d.year,d.monthValue-1,d.dayOfMonth).show()
+                                    }) { Text(time?.format(dateFormat) ?: t("Leaving now   ›","இப்போது   ›"),fontSize=16.sp) }
+                                    if(time!=null) TextButton(onClick={time=null}) { Text(t("Reset","மீட்டமை")) }
                                 }
-                                if(via.point.isNotEmpty()) TextButton(onClick={via=Stop()}) { Text(t("Remove","நீக்கு")) }
-                            }
-                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                                TextButton(modifier=Modifier.weight(1f),onClick={
-                                    val d = time ?: LocalDateTime.now()
-                                    DatePickerDialog(this@MainActivity,{ _,y,m,day ->
-                                        TimePickerDialog(this@MainActivity,{ _,h,min -> time = LocalDateTime.of(y,m+1,day,h,min) },
-                                            d.hour,d.minute,false).show()
-                                    },d.year,d.monthValue-1,d.dayOfMonth).show()
-                                }) { Text(time?.format(dateFormat) ?: t("Leaving now   ›","இப்போது   ›"),fontSize=16.sp) }
-                                if(time!=null) TextButton(onClick={time=null}) { Text(t("Reset","மீட்டமை")) }
                             }
                             if(message) Text(t("Choose different stops","வேறு இடங்களைத் தேர்வு செய்க"))
                             Action(t("Find my shade  →","நிழல் பக்கம் காட்டு  →"),Navy) {

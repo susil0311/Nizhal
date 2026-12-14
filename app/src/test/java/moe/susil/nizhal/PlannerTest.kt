@@ -9,6 +9,16 @@ class PlannerTest {
     private val north = Leg.between(12.0,80.0,13.0,80.0,3600.0)
     private val south = Leg.between(13.0,80.0,12.0,80.0,3600.0)
 
+    @Test fun timelineTracksBothDirectionsAndSchedule() {
+        for (duration in listOf(0, 90)) {
+            val solar = Solar(listOf(north, south), morning, duration)
+            assertEquals(1, solar.timeline.first())
+            assertEquals(0, solar.timeline.last())
+            assertTrue(solar.timeline.all { it in 0..2 })
+        }
+        assertTrue(Solar(listOf(north), morning+50400).timeline.all { it == 2 })
+    }
+
     @Test fun daylight() {
         assertEquals(0, Solar(listOf(north), morning).seat)
         assertEquals(1, Solar(listOf(south), morning).seat)

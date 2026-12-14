@@ -32,6 +32,8 @@ private fun component(leg: Leg, epoch: Long): Double {
 }
 
 class Solar(legs: List<Leg>, start: Long, scheduled: Int = 0) {
+    // Sample the midpoint of each equal time interval for the visual timeline.
+    val timeline = IntArray(48) { 2 }
     val exposure = DoubleArray(3)
     val total: Double
     fun displayedMinutes() = (total / 60).roundToLong()
@@ -47,6 +49,7 @@ class Solar(legs: List<Leg>, start: Long, scheduled: Int = 0) {
         val base = legs.sumOf { it.seconds }
         require(base > 0)
         total = if (scheduled > 0) scheduled * 60.0 else base
+        var bin = 0
         var elapsed = 0.0
         legs.forEach { leg ->
             val seconds = leg.seconds * (total / base)
@@ -58,6 +61,9 @@ class Solar(legs: List<Leg>, start: Long, scheduled: Int = 0) {
                 val side = when { abs(v) < .08 -> 2; v < 0 -> 0; else -> 1 }
                 exposure[side] += 100*dt/total
                 elapsed += dt
+                while (bin < timeline.size && (bin + .5) * total / timeline.size <= elapsed) {
+                    timeline[bin++] = side
+                }
             }
         }
     }

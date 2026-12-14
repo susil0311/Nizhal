@@ -143,4 +143,18 @@ class PlannerTest {
         assertEquals(2,hits.size)
         assertEquals("11.65,78.15",hits.first().point)
     }
+
+    @Test fun cityLabelOmitsSubdivisionWithoutMovingTheStop() {
+        val raw = """{"features":[{"properties":{"type":"city","osm_value":"city",
+            "name":"Coimbatore","county":"Coimbatore North","locality":"Gandhipuram",
+            "state":"Tamil Nadu","country":"India","countrycode":"IN"},
+            "geometry":{"coordinates":[76.95,11.01]}}]}"""
+        val city = OnlinePlaces.parse(raw,"Coimbatore").single()
+        assertEquals("Coimbatore", city.title)
+        assertEquals("Coimbatore, Tamil Nadu, India", city.subtitle)
+        assertEquals("76.95,11.01", city.coordinates())
+        val station = Stop("Coimbatore North, Tatabad, Coimbatore · Railway station")
+        assertEquals("Railway station · Tatabad, Coimbatore",station.subtitle)
+        assertEquals("11.01,76.95",Stop("11.01,76.95").title)
+    }
 }

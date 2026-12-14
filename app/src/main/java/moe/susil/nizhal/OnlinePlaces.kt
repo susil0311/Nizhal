@@ -57,9 +57,16 @@ object OnlinePlaces {
                 kind == "bus_stop" -> "Bus stop"
                 else -> ""
             }
-            val parts = listOf("name","street","locality","city","county","state","country")
+            // City points can sit inside a different administrative subdivision.
+            // Preserve the actual point and omit that subdivision from the city label.
+            val fields = when {
+                settlement && kind !in setOf("village","hamlet") && name.isNotBlank() ->
+                    listOf("name","state","country")
+                else -> listOf("name","street","locality","city","county","state","country")
+            }
+            val parts = fields
                 .map { props.optString(it, "").trim() }
-                .filter { it.isNotEmpty() && it != "null" }.distinct()
+                .filter { it.isNotEmpty() && it != "null" }.distinctBy { it.lowercase() }
             if (parts.isEmpty()) return@mapNotNull null
             val label = parts.joinToString(", ") + if (suffix.isBlank()) "" else " · $suffix"
             // Within each region, favour exact settlements without displacing a

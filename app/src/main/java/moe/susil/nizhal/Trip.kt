@@ -5,6 +5,17 @@ import java.net.URL
 import org.json.JSONObject
 
 data class Stop(val name: String = "", val point: String = "") {
+    val title: String get() = if (coordinateInput(name) != null) name
+        else name.substringBefore(" · ").substringBefore(",").trim()
+
+    val subtitle: String get() {
+        val address = name.substringBefore(" · ")
+        val kind = name.substringAfter(" · ", "")
+        if (kind in listOf("", "City", "Town", "Village")) return address
+        val area = address.substringAfter(",", "").trim()
+        return listOf(kind, area).filter { it.isNotBlank() }.joinToString(" · ")
+    }
+
     fun coordinates(): String {
         val (lat, lon) = point.split(',')
         return "${lon.toDouble()},${lat.toDouble()}"

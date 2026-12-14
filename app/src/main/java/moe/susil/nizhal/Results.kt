@@ -56,8 +56,7 @@ fun Results(routes: List<Route>, from: Stop, to: Stop, time: LocalDateTime,
     }
     if (suns.size != routes.size) { Loading(); return }
     val s = suns[index]
-    fun shortName(stop: Stop) = stop.name.replace(", Tamil Nadu, India","").removeSuffix(" · Town").removeSuffix(" · City")
-    val trip = "${shortName(from)} → ${shortName(to)}"
+    val trip = if (from.title == to.title) "${from.name} → ${to.name}" else "${from.title} → ${to.title}"
     fun title(i: Int): String {
         val r=routes[i]
         val road=listOf(r.via,r.summary).filter { it.isNotBlank() }.joinToString(" · ")

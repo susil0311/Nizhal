@@ -28,6 +28,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import java.time.*
 import java.time.format.DateTimeFormatter
@@ -216,7 +217,7 @@ class MainActivity : ComponentActivity() {
                                             if(i==1) HorizontalDivider(color=Line)
                                             Column(Modifier.fillMaxWidth().clickable { page=i+1 }.padding(10.dp)) {
                                                 Text(if(i==0) t("From","புறப்படும் இடம்") else t("To","சேருமிடம்"),color=Muted,fontSize=13.sp)
-                                                Text(stop.name.ifBlank { t("Choose place","இடத்தைத் தேர்வு செய்") },
+                                                Text(stop.title.ifBlank { t("Choose place","இடத்தைத் தேர்வு செய்") },
                                                     fontSize=17.sp,fontWeight=FontWeight.Medium)
                                             }
                                         }
@@ -374,10 +375,7 @@ class MainActivity : ComponentActivity() {
         if (status.isNotEmpty()) Text(status)
         if (failed) TextButton(onClick = { retry++ }) { Text(t("Retry search","மீண்டும் தேடு")) }
         online.forEach { stop ->
-            val location = stop.name.substringBefore(" · ")
-            val kind = stop.name.substringAfter(" · ","")
-            val title = if (Stop.coordinateInput(stop.name)!=null) stop.name else location.substringBefore(",")
-            Row(Modifier.fillMaxWidth().clickable { select(stop) }.padding(horizontal=6.dp,vertical=6.dp),
+            Row(Modifier.fillMaxWidth().heightIn(min=62.dp).clickable { select(stop) }.padding(horizontal=6.dp,vertical=6.dp),
                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
                 Canvas(Modifier.size(20.dp)) {
                     val r=size.width*.4f
@@ -392,9 +390,11 @@ class MainActivity : ComponentActivity() {
                     drawCircle(Color.White,r*.4f,top)
                 }
                 Column {
-                    Text(title,fontWeight=FontWeight.Medium,fontSize=18.sp)
-                    val detail = if(kind in listOf("City","Town","Village","")) location else stop.name
-                    if(detail!=title) Text(detail,color=Muted,fontSize=14.sp,lineHeight=19.sp)
+                    Text(stop.title,fontSize=16.sp,lineHeight=22.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    val detail = stop.subtitle
+                    if(detail.isNotBlank() && detail!=stop.title) {
+                        Text(detail,color=Muted,fontSize=13.sp,lineHeight=19.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    }
                 }
             }
         }

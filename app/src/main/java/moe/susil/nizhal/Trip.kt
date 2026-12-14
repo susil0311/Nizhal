@@ -1,107 +1,121 @@
 package moe.susil.nizhal
 
-import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import org.json.JSONObject
 
 data class Stop(val name: String = "", val point: String = "") {
-    val city get() = when (point.lowercase()) {
-        "salem", "சேலம்" -> "salem"
-        "coimbatore", "kovai", "கோவை", "கோயம்புத்தூர்" -> "coimbatore"
-        else -> ""
+    fun coordinates(): String {
+        val (lat, lon) = point.split(',')
+        return "${lon.toDouble()},${lat.toDouble()}"
     }
-    fun coordinates(): String = when (city) {
-        "salem" -> "78.146,11.6643"
-        "coimbatore" -> "76.9558,11.0168"
-        else -> {
-            val (lat, lon) = point.split(',')
-            "${lon.toDouble()},${lat.toDouble()}"
+
+    companion object {
+        fun coordinateInput(text: String): Stop? {
+            val parts = text.split(',')
+            if (parts.size != 2) return null
+            val lat = parts[0].trim().toDoubleOrNull() ?: return null
+            val lon = parts[1].trim().toDoubleOrNull() ?: return null
+            return if (lat in -90.0..90.0 && lon in -180.0..180.0) Stop(text,"$lat,$lon") else null
         }
     }
 }
 
-class Places(stream: InputStream) {
-    private val rows = stream.bufferedReader().useLines { lines ->
-        lines.map { it.split('\t') }.toList()
-    }
-
-    fun find(input: String): List<Stop> {
-        val q = input.trim().lowercase().replace(", ", ",")
-        val pair = q.split(',')
-        if (pair.size == 2) {
-            val lat = pair[0].toDoubleOrNull()
-            val lon = pair[1].toDoubleOrNull()
-            if (lat != null && lon != null && lat in -90.0..90.0 && lon in -180.0..180.0)
-                return listOf(Stop(q, "$lat,$lon"))
-        }
-        val exact = mutableListOf<Stop>()
-        val prefix = mutableListOf<Stop>()
-        for ((name, state, point, aliases) in rows) {
-            val city = name.lowercase()
-            val alias = "|${aliases.lowercase()}|"
-            val output = when {
-                city == q || "|$q|" in alias -> exact
-                prefix.size < 8 && ("$city,${state.lowercase()},india".startsWith(q) || "|$q" in alias) -> prefix
-                else -> continue
-            }
-            val bundled = state == "Tamil Nadu" && city in listOf("salem", "coimbatore")
-            output += Stop("$name, $state, India", if (bundled) name else point)
-        }
-        return (exact + prefix).take(8)
-    }
-}
-
-data class Route(val summary: String, val km: Double, val legs: List<Leg>)
+data class Route(val summary: String, val km: Double, val legs: List<Leg>, val via: String = "")
 
 object Road {
-    fun fetch(a: Stop, b: Stop): String {
-        val url = "https://router.project-osrm.org/route/v1/driving/${a.coordinates()};${b.coordinates()}" +
-            "?alternatives=true&steps=true&overview=full&geometries=geojson&annotations=duration"
+    fun via(first: Route, second: Route, stop: Stop): Route {
+        val road = listOf(first.summary, second.summary).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+        return Route(road,first.km+second.km,first.legs+second.legs,stop.name.substringBefore(','))
+    }
+
+    fun fetch(a: Stop, b: Stop, alternatives: Boolean = true): List<Route> {
+        val points = listOf(a,b).joinToString(";") { it.coordinates() }
+        val url = "https://router.project-osrm.org/route/v1/driving/$points" +
+            "?alternatives=${if (alternatives) "3" else "false"}&steps=true&overview=full&geometries=geojson&annotations=duration"
         val connection = URL(url).openConnection() as HttpURLConnection
         return try {
+            connection.useCaches = false
             connection.connectTimeout = 12000
             connection.readTimeout = 16000
-            connection.setRequestProperty("User-Agent", "Nizhal/0.4 Android")
-            val response = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-            val routes = response.getJSONArray("routes")
-            // Retain the road summary, but discard duplicate turn geometry before caching.
-            repeat(routes.length()) { i ->
-                routes.getJSONObject(i).getJSONArray("legs").getJSONObject(0).remove("steps")
-            }
-            response.toString()
+            connection.setRequestProperty("User-Agent", "Nizhal/0.5 Android")
+            parse(connection.inputStream.bufferedReader().use { it.readText() })
         } finally {
             connection.disconnect()
         }
     }
 
+    private data class Path(val route: Route, val roads: List<String>, val geometry: Int)
+
     fun parse(raw: String): List<Route> {
-        val routes = JSONObject(raw).getJSONArray("routes")
-        require(routes.length() > 0)
-        return List(routes.length()) { index ->
-            val r = routes.getJSONObject(index)
-            val points = r.getJSONObject("geometry").getJSONArray("coordinates")
-            val leg = r.getJSONArray("legs").getJSONObject(0)
-            val times = leg.getJSONObject("annotation").getJSONArray("duration")
-            require(points.length() == times.length() + 1)
-            val legs = (0 until times.length()).mapNotNull { i ->
-                val a = points.getJSONArray(i)
-                val b = points.getJSONArray(i+1)
-                val seconds = times.getDouble(i)
-                if (seconds <= 0) null else Leg.between(a.getDouble(1), a.getDouble(0),
-                    b.getDouble(1), b.getDouble(0), seconds)
+        val response = JSONObject(raw)
+        response.optJSONArray("waypoints")?.let { stops ->
+            for (i in 0 until stops.length()) {
+                require(stops.getJSONObject(i).getDouble("distance") in 0.0..500.0) {
+                    "Stop is too far from the routed road"
+                }
             }
-            require(legs.isNotEmpty())
-            // OSRM's full duration includes time omitted by per-segment annotations.
-            // Distribute the difference without changing the road geometry.
-            val sum = legs.sumOf { it.seconds }
-            val full = r.optDouble("duration").takeIf { it.isFinite() && it > 0 } ?: sum
-            val timed = legs.map { it.copy(seconds = it.seconds * (full / sum)) }
-            Route(leg.optString("summary", ""), r.getDouble("distance")/1000, timed)
+        }
+        val routes = response.getJSONArray("routes")
+        val paths = (0 until routes.length()).mapNotNull { i ->
+            runCatching { readPath(routes.getJSONObject(i)) }.getOrNull()
+        }.distinctBy { it.geometry }
+        require(paths.isNotEmpty())
+        return paths.map { path ->
+            val main = path.roads.firstOrNull() ?: return@map path.route
+            val others = paths.filter { it !== path && it.roads.firstOrNull() == main }
+            val branch = if (others.isEmpty()) null else path.roads.drop(1).firstOrNull { road ->
+                others.none { road in it.roads }
+            } ?: path.roads.getOrNull(1)
+            path.route.copy(summary=listOfNotNull(main,branch).joinToString(" · "))
         }
     }
-}
 
+    private fun readPath(r: JSONObject): Path {
+        val points = r.getJSONObject("geometry").getJSONArray("coordinates")
+        val legs = r.getJSONArray("legs")
+        val segments = mutableListOf<Leg>()
+        val distances = mutableMapOf<String, Double>()
+        val summaries = linkedSetOf<String>()
+        var cursor = 0
+        for (j in 0 until legs.length()) {
+            val leg = legs.getJSONObject(j)
+            summaries.addAll(leg.optString("summary","").split(", ").filter { it.isNotBlank() })
+            val steps = leg.optJSONArray("steps")
+            if (steps != null) for (k in 0 until steps.length()) {
+                val step = steps.getJSONObject(k)
+                val name = step.optString("name","").trim()
+                val ref = step.optString("ref","").substringBefore(';').trim()
+                val road = when {
+                    ref.isBlank() || name.contains(ref,ignoreCase=true) -> name
+                    name.isBlank() -> ref
+                    else -> "$name ($ref)"
+                }
+                if (road.isNotBlank()) distances[road] = (distances[road] ?: 0.0) + step.optDouble("distance",0.0)
+            }
+            val times = leg.getJSONObject("annotation").getJSONArray("duration")
+            val part = mutableListOf<Leg>()
+            for (i in 0 until times.length()) {
+                val a = points.getJSONArray(cursor++)
+                val b = points.getJSONArray(cursor)
+                val seconds = times.getDouble(i)
+                if (seconds > 0) part += Leg.between(a.getDouble(1), a.getDouble(0),
+                    b.getDouble(1), b.getDouble(0), seconds)
+            }
+            val sum = part.sumOf { it.seconds }
+            val full = leg.optDouble("duration").takeIf { it.isFinite() && it > 0 } ?: sum
+            segments += part.map { it.copy(seconds = it.seconds * (full / sum)) }
+        }
+        require(cursor+1 == points.length() && segments.isNotEmpty())
+        val base = segments.sumOf { it.seconds }
+        val total = r.optDouble("duration").takeIf { it.isFinite() && it > 0 } ?: base
+        val timed = segments.map { it.copy(seconds=it.seconds * (total / base)) }
+        val roads = distances.entries.sortedByDescending { it.value }
+            .filter { it.value >= minOf(500.0, r.getDouble("distance")*.05) }.map { it.key }
+        val route = Route(summaries.take(2).joinToString(" · "),r.getDouble("distance")/1000,timed)
+        return Path(route,roads,points.toString().hashCode())
+    }
+}
 // A blank field counts as zero, so entering just hours or just minutes works.
 fun scheduleMinutes(hours: String, minutes: String): Int? {
     val h = hours.ifBlank { "0" }.toIntOrNull() ?: return null

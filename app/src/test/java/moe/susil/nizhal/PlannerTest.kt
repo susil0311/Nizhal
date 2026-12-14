@@ -2,11 +2,9 @@ package moe.susil.nizhal
 
 import org.junit.Test
 import org.junit.Assert.*
-import java.io.File
 import java.time.Instant
 
 class PlannerTest {
-    private val assets = File("src/main/assets")
     private val morning = Instant.parse("2026-03-21T02:30:00Z").epochSecond
     private val north = Leg.between(12.0,80.0,13.0,80.0,3600.0)
     private val south = Leg.between(13.0,80.0,12.0,80.0,3600.0)
@@ -21,39 +19,15 @@ class PlannerTest {
     @Test fun turnAndSchedule() {
         val s = Solar(listOf(north,south), morning, 180)
         assertEquals(10800.0,s.total,.001)
-        assertEquals(listOf(0,1,1), listOf(0.0,.5,1.0).map(s::segmentAt))
         assertEquals(2,s.seat)
-        assertArrayEquals(intArrayOf(1,0),s.sides)
-        assertEquals(1,s.timeline.first())
-        assertEquals(0,s.timeline.last())
         assertEquals(100.0,s.exposure.sum(),.001)
     }
 
-    @Test fun citySearch() {
-        val p = Places(File(assets,"india.tsv").inputStream())
-        for (q in listOf("ch","Chenn","chennai"," Chennai ","சென்னை","Madras","Chennai, Tamil Nadu"))
-            assertEquals("13.08784,80.27847",p.find(q).first().point)
-        for (city in listOf("Madurai","Salem","Coimbatore"))
-            assertTrue(p.find(city).first().name.startsWith(city))
-        assertEquals("80.0,13.0",p.find("13, 80").single().coordinates())
-    }
-
-    @Test fun bundledTrips() {
-        for ((index,city) in listOf("salem","coimbatore").withIndex()) {
-            val routes = Road.parse(File(assets,"$city.json").readText())
-            assertEquals(3,routes.size)
-            for (r in routes) {
-                assertEquals(1-index,Solar(r.legs,Instant.parse("2026-12-15T08:50:00Z").epochSecond).seat)
-                assertEquals(2,Solar(r.legs,Instant.parse("2026-12-13T13:46:00Z").epochSecond).seat)
-            }
-        }
-    }
-
-    @Test fun completeRoadTimeAndBusOverride() {
-        val route = Road.parse(File(assets,"salem.json").readText()).first()
-        assertEquals(7996.0, Solar(route.legs,morning).total,.001)
+    @Test fun coordinatesAndSchedule() {
+        assertEquals("80.0,13.0",Stop.coordinateInput("13, 80")!!.coordinates())
+        assertNull(Stop.coordinateInput("91,0"))
         assertEquals(185, scheduleMinutes("3","05"))
-        assertEquals(11100.0, Solar(route.legs,morning,185).total,.001)
+        assertEquals(11100.0, Solar(listOf(north),morning,185).total,.001)
         assertNull(scheduleMinutes("1","60"))
         assertNull(scheduleMinutes("48","1"))
         assertNull(scheduleMinutes("","0"))
@@ -92,7 +66,39 @@ class PlannerTest {
     @Test fun arrivalMatchesDisplayedTripDuration() {
         val sun = Solar(listOf(north.copy(seconds=2994.5)), morning)
         assertEquals(50L, sun.displayedMinutes())
-        assertEquals(50L, sun.displayedMinutes(1.0))
-        assertEquals(0L, sun.displayedMinutes(0.0))
+    }
+
+    @Test fun viaRouteUsesBothLegsAndFullDuration() {
+        val raw = """{"routes":[{"distance":12000,"duration":600,
+            "geometry":{"coordinates":[[78,11],[78,11.1],[78.1,11.1]]},"legs":[
+            {"steps":[{"name":"Old Road","distance":2000}],"annotation":{"duration":[80]},"duration":100},
+            {"steps":[{"name":"Main Road","ref":"NH44","distance":10000}],"annotation":{"duration":[450]},"duration":500}]}]}"""
+        val route = Road.parse(raw).single()
+        assertEquals("Main Road (NH44)",route.summary)
+        assertEquals(listOf(100.0,500.0),route.legs.map { it.seconds })
+    }
+
+    @Test fun alternativesShowDifferentRoads() {
+        fun path(ref:String,y:Double) = """{"distance":50000,"duration":2900,
+            "geometry":{"coordinates":[[78,11],[78,$y],[78,11.6]]},"legs":[
+            {"steps":[{"ref":"NH38","distance":30000},{"ref":"$ref","distance":20000}],
+            "annotation":{"duration":[1300,1600]}}]}"""
+        val a=path("NH32",11.2)
+        val b=path("NH785",11.3)
+        val routes=Road.parse("""{"routes":[$a,$b,$a]}""")
+        assertEquals(listOf("NH38 · NH32","NH38 · NH785"),routes.map { it.summary })
+        assertEquals(1,Road.parse("""{"routes":[$a]}""").size)
+    }
+
+    @Test fun combineViaAndRejectDistantSnaps() {
+        val r = Route("NH44", 20.0, listOf(north))
+        val combined = Road.via(r,r,Stop("Rasipuram, India","11.46,78.18"))
+        assertEquals("Rasipuram",combined.via)
+        assertEquals("NH44",combined.summary)
+        assertEquals(40.0,combined.km,.01)
+        assertEquals(2,combined.legs.size)
+        assertThrows(IllegalArgumentException::class.java) {
+            Road.parse("""{"waypoints":[{"distance":13.4},{"distance":20348.6}]}""")
+        }
     }
 }

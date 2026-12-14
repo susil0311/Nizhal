@@ -12,6 +12,7 @@ object OnlinePlaces {
         val url = URL("https://photon.komoot.io/api/?q=$q&limit=8&lang=en")
         val http = url.openConnection() as HttpURLConnection
         return try {
+            http.useCaches = false
             http.connectTimeout = 5000
             http.readTimeout = 6500
             http.setRequestProperty("User-Agent","Nizhal/0.4.2 (https://github.com/susil0311/Nizhal)")

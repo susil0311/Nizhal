@@ -74,6 +74,7 @@ fun Results(routes: List<Route>, from: Stop, to: Stop, time: LocalDateTime,
         else -> t.duration(abs(s.minutes(0)-s.minutes(1))) + t(" less sun facing forward"," குறைவான வெயில்")
     }
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+        if (googleEnabled) Text("Google Maps",color=Muted,fontSize=14.sp)
         Heading(trip)
         Text(time.format(dateFormat),color=Muted)
         Text(title(index),fontWeight=FontWeight.Medium)
@@ -156,14 +157,16 @@ fun Results(routes: List<Route>, from: Stop, to: Stop, time: LocalDateTime,
     Action(t("Share result","பகிர்"),Navy) {
         val report = listOf(trip,time.format(dateFormat),title(index),stats(index),seat(s),reason,
             t("Left ","இடது ")+t.exposureTime(s,0),t("Right ","வலது ")+t.exposureTime(s,1),
-            t("Neither side ","இருபுறமும் வெயில் இல்லை ")+t.exposureTime(s,2),"Nizhal").joinToString("\n")
+            t("Neither side ","இருபுறமும் வெயில் இல்லை ")+t.exposureTime(s,2),if (googleEnabled) "Nizhal · Google Maps" else "Nizhal").joinToString("\n")
         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
             .putExtra(Intent.EXTRA_TEXT,report),null))
     }
     Action(t("Plan another trip","மற்றொரு பயணம்"),Paper,click=close)
-    Text(t("Driving estimate without live traffic. Weather and stops can change exposure.",
+    if (googleEnabled) Text(t("Google Maps driving estimates may include traffic. Past departures use typical speeds. Sunlight assumes clear skies.",
+        "Google Maps பயண நேரத்தில் போக்குவரத்து சேர்க்கப்படலாம். கடந்த நேரங்களுக்கு வழக்கமான வேகம் பயன்படுத்தப்படுகிறது."),color=Muted,fontSize=13.sp)
+    else Text(t("Driving estimate without live traffic. Weather and stops can change exposure.",
         "போக்குவரத்து சேர்க்கப்படவில்லை. வானிலையும் நிறுத்தங்களும் வெயில் நேரத்தை மாற்றலாம்."),color=Muted,fontSize=13.sp)
-    TextButton(onClick={ context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://www.openstreetmap.org/copyright"))) }) {
+    if (!googleEnabled) TextButton(onClick={ context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://www.openstreetmap.org/copyright"))) }) {
         Text("© OpenStreetMap contributors")
     }
 }

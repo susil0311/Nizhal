@@ -16,6 +16,8 @@ data class Stop(val name: String = "", val point: String = "") {
         return listOf(kind, area).filter { it.isNotBlank() }.joinToString(" · ")
     }
 
+    fun identity() = if (point.startsWith("place:")) point else coordinates()
+
     fun coordinates(): String {
         val (lat, lon) = point.split(',')
         return "${lon.toDouble()},${lat.toDouble()}"

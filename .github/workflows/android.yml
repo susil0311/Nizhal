@@ -13,6 +13,8 @@ jobs:
           java-version: 17
       - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0"'
       - run: bash test.sh && bash gradlew assembleDebug
+        env:
+          GOOGLE_MAPS_DEBUG_API_KEY: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/new' && secrets.GOOGLE_MAPS_DEBUG_API_KEY || '' }}
       - uses: actions/upload-artifact@v4
         with:
           name: Nizhal

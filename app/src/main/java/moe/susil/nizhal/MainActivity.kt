@@ -80,6 +80,7 @@ fun SkyIcon(night: Boolean) {
 }
 
 class MainActivity : ComponentActivity() {
+    private val maps by lazy { GoogleMaps(applicationContext) }
     private val prefs by lazy { getSharedPreferences("trip", MODE_PRIVATE) }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -110,13 +111,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun routes(a: Stop,b: Stop,via: Stop): List<Route> = withContext(Dispatchers.IO) {
-        val direct = Road.fetch(a,b)
+    private suspend fun routes(a: Stop,b: Stop,via: Stop,time: LocalDateTime,t: Language): List<Route> = withContext(Dispatchers.IO) {
+        val departure = time.atZone(ZoneId.systemDefault()).toInstant()
+        val lang = if (t.tamil) "ta" else "en"
+        val direct = if (googleEnabled) maps.routes(a,b,null,departure,lang) else Road.fetch(a,b)
         if (via.point.isEmpty()) return@withContext direct
         ensureActive()
-        delay(1050)
+        if (!googleEnabled) delay(1050)
         val extra = runCatching {
-            val routed = Road.fetch(a,b,alternatives=false,via=via).first()
+            val routed = if (googleEnabled) maps.routes(a,b,via,departure,lang).first() else Road.fetch(a,b,alternatives=false,via=via).first()
             listOf(routed.copy(via=via.name.substringBefore(',')))
         }.getOrDefault(emptyList())
         ensureActive()
@@ -174,19 +177,19 @@ class MainActivity : ComponentActivity() {
                                 2 -> to=stop
                                 else -> via=stop
                             }
-                            message = page == 5 && via.coordinates() in listOf(from.coordinates(),to.coordinates())
+                            message = page == 5 && via.identity() in listOf(from.identity(),to.identity())
                             page = if (page==5 && !message) 3 else 0
                         }
                         3 -> {
                             val trips by produceState<Result<List<Route>>?>(null,from,to,via) {
-                                value = runCatching { routes(from,to,via) }
+                                value = runCatching { routes(from,to,via,requireNotNull(departure),t) }
                             }
                             val data = trips?.getOrNull()
                             when {
                                 trips == null -> Loading()
                                 data == null -> {
                                     Heading(t("Route unavailable","பாதை கிடைக்கவில்லை"))
-                                    Text(t("Check your connection or choose different stops.","இணையம் அல்லது இடங்களைச் சரிபார்க்கவும்."))
+                                    Text(t.mapsIssue(trips?.exceptionOrNull()) ?: t("Check your connection or choose different stops.","இணையம் அல்லது இடங்களைச் சரிபார்க்கவும்."))
                                     Action(t("Edit trip","மாற்று")) { page = 0 }
                                 }
                                 else -> Results(data,from,to,requireNotNull(departure),via,{ page=5 },{ page=0 },{ scope.launch { scroll.animateScrollTo(0) } })
@@ -253,7 +256,7 @@ class MainActivity : ComponentActivity() {
                                 when {
                                     from.point.isEmpty() -> page=1
                                     to.point.isEmpty() -> page=2
-                                    stops.distinctBy { it.coordinates() }.size != stops.size -> message=true
+                                    stops.distinctBy { it.identity() }.size != stops.size -> message=true
                                     else -> {
                                         departure = time ?: LocalDateTime.now().withSecond(0).withNano(0)
                                         page=3
@@ -263,7 +266,8 @@ class MainActivity : ComponentActivity() {
                             TextButton(onClick={info=true}) { Text(t("About these estimates","கணிப்பு விவரங்கள்"),color=Muted) }
                             if(info) AlertDialog(onDismissRequest={info=false},
                                 title={Heading("Nizhal")},
-                                text={Text(t("Photon and Android search places. OSRM receives your stop coordinates. Estimates assume clear skies and driving speeds without live traffic. Only your language preference is stored.",
+                                text={Text(if (googleEnabled) t("Google Maps receives searches, selected places, route coordinates and departure time. Driving estimates may include traffic. Past trips use typical driving times. Only the language preference is saved.",
+                                    "தேடல்கள், இடங்கள், பயண நேரம் ஆகியவை Google Maps சேவைக்கு அனுப்பப்படும். கடந்த பயணங்களுக்கு நேரடி போக்குவரத்து கணக்கிடப்படாது. மொழித் தேர்வு மட்டும் சேமிக்கப்படும்.") else t("Photon and Android search places. OSRM receives your stop coordinates. Estimates assume clear skies and driving speeds without live traffic. Only your language preference is stored.",
                                     "Photon மற்றும் Android இடங்களைத் தேடும். OSRM இடத்தின் ஆயங்களைப் பெறும். வானிலை மற்றும் போக்குவரத்து கணக்கில் இல்லை. மொழித் தேர்வு மட்டும் சேமிக்கப்படும்."))},
                                 confirmButton={TextButton(onClick={info=false}) { Text(t("Close","மூடு")) }})
                         }
@@ -329,9 +333,10 @@ class MainActivity : ComponentActivity() {
             }
             status=t("Searching…","தேடுகிறது…")
             delay(325)
-            val remote = withContext(Dispatchers.IO) { runCatching { OnlinePlaces.find(q) } }
+            val remote = withContext(Dispatchers.IO) { runCatching { if (googleEnabled) maps.find(q,if(t.tamil) "ta" else "en") else OnlinePlaces.find(q) } }
             online = remote.getOrDefault(emptyList())
-            if (online.isEmpty()) {
+            if (googleEnabled && remote.isFailure) failed = true
+            if (!googleEnabled && online.isEmpty()) {
                 status = t("Checking device search…","சாதனத்தில் தேடுகிறது…")
                 val device = withContext(Dispatchers.IO) {
                     runCatching {
@@ -346,7 +351,7 @@ class MainActivity : ComponentActivity() {
                 failed = remote.isFailure && online.isEmpty()
             }
             status = when {
-                failed -> t("Online search unavailable. Try again or enter coordinates.","இணையத் தேடல் கிடைக்கவில்லை. மீண்டும் முயற்சிக்கவும்.")
+                failed -> t.mapsIssue(remote.exceptionOrNull()) ?: t("Online search unavailable. Try again or enter coordinates.","இணையத் தேடல் கிடைக்கவில்லை. மீண்டும் முயற்சிக்கவும்.")
                 online.isNotEmpty() -> ""
                 else -> t("No online matches. Add a city or district.","நகரம் அல்லது மாவட்டத்தைச் சேர்க்கவும்.")
             }
@@ -374,6 +379,8 @@ class MainActivity : ComponentActivity() {
         if (locationFailed) Text(t("Location unavailable. Search manually.","இடம் கிடைக்கவில்லை."))
         if (status.isNotEmpty()) Text(status)
         if (failed) TextButton(onClick = { retry++ }) { Text(t("Retry search","மீண்டும் தேடு")) }
+        if (googleEnabled) Text("Google Maps",fontSize=14.sp,color=Muted)
+        else Text(t("Google key missing · Using Photon and OSRM","Google விசை இல்லை · Photon மற்றும் OSRM"),fontSize=13.sp,color=Muted)
         online.forEach { stop ->
             Row(Modifier.fillMaxWidth().heightIn(min=62.dp).clickable { select(stop) }.padding(horizontal=6.dp,vertical=6.dp),
                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
@@ -398,7 +405,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        Text("Photon · © OpenStreetMap contributors",fontSize = 12.sp)
+        if (!googleEnabled) Text("Photon · © OpenStreetMap contributors",fontSize = 12.sp)
     }
 }
 
@@ -408,4 +415,13 @@ fun Loading() {
     SkyIcon(false)
     Heading(t("Checking the route…","பாதையை ஆராய்கிறது…"))
     Text(t("A turn in the road can move the sun to the other window.","சாலை திரும்பும் போது வெயில் பக்கம் மாறலாம்."))
+}
+
+val googleEnabled get() = BuildConfig.MAPS_KEY.isNotBlank()
+
+private fun Language.mapsIssue(error: Throwable?) = when ((error as? MapsError)?.status) {
+    403 -> this("Google Maps denied access. Check API access, billing and Android key restrictions.",
+        "Google Maps அனுமதி மறுக்கப்பட்டது. API விசை மற்றும் கட்டண அமைப்பைச் சரிபார்க்கவும்.")
+    429 -> this("Google Maps request limit reached. Try later.","Google Maps வரம்பை எட்டிவிட்டது. பின்னர் முயற்சிக்கவும்.")
+    else -> null
 }

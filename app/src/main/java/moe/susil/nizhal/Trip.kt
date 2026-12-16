@@ -34,7 +34,8 @@ data class Stop(val name: String = "", val point: String = "") {
     }
 }
 
-data class Route(val summary: String, val km: Double, val legs: List<Leg>, val via: String = "")
+data class Route(val summary: String, val km: Double, val legs: List<Leg>, val via: String = "",
+    val google: Boolean = false, val traffic: Boolean = false, val baseline: Double? = null)
 
 object Road {
     fun via(first: Route, second: Route, stop: Stop): Route {

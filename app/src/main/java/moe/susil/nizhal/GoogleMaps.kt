@@ -47,11 +47,13 @@ class GoogleMaps(private val context: Context) {
         JSONObject().put("input",query).put("languageCode",language).put("regionCode","in"),
         "suggestions.placePrediction.placeId,suggestions.placePrediction.structuredFormat"))
 
-    fun routes(a: Stop,b: Stop,via: Stop?,departure: Instant,language: String): List<Route> =
-        GoogleData.routes(post("https://routes.googleapis.com/directions/v2:computeRoutes",
-            GoogleData.request(a,b,via,departure,Instant.now()).put("languageCode",language),
-            "routes.description,routes.distanceMeters,routes.duration,routes.legs.duration," +
-                "routes.legs.steps.staticDuration,routes.legs.steps.polyline.geoJsonLinestring"))
+    fun routes(a: Stop,b: Stop,via: Stop?,departure: Instant,language: String): List<Route> {
+        val body = GoogleData.request(a,b,via,departure,Instant.now()).put("languageCode",language)
+        return GoogleData.routes(post("https://routes.googleapis.com/directions/v2:computeRoutes",
+            body,
+            "routes.description,routes.distanceMeters,routes.duration,routes.staticDuration,routes.legs.duration," +
+                "routes.legs.steps.staticDuration,routes.legs.steps.polyline.geoJsonLinestring"),body.getString("routingPreference")=="TRAFFIC_AWARE")
+    }
 }
 
 object GoogleData {
@@ -115,7 +117,7 @@ object GoogleData {
         return if(duration>0) scale(edges,duration) else emptyList()
     }
 
-    fun routes(json: JSONObject): List<Route> {
+    fun routes(json: JSONObject,traffic: Boolean=false): List<Route> {
         val paths=json.getJSONArray("routes")
         return (0 until paths.length()).mapNotNull { i ->
             val path=paths.getJSONObject(i)
@@ -129,7 +131,8 @@ object GoogleData {
             val total=seconds(path,"duration")
             val metres=path.optDouble("distanceMeters")
             if(edges.isEmpty() || total<=0 || !metres.isFinite() || metres<=0) return@mapNotNull null
-            Route(path.optString("description"),metres/1000,scale(edges,total))
+            Route(path.optString("description"),metres/1000,scale(edges,total),google=true,traffic=traffic,
+                baseline=seconds(path,"staticDuration").takeIf { it>0 })
         }.distinctBy { it.legs }.also { require(it.isNotEmpty()) }
     }
 }

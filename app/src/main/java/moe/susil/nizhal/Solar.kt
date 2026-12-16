@@ -2,18 +2,18 @@ package moe.susil.nizhal
 
 import kotlin.math.*
 
-data class Leg(val lat: Double, val lon: Double, val heading: Double, val seconds: Double) {
+data class Leg(val lat: Double, val lon: Double, val heading: Double, val seconds: Double, val dy: Double = 0.0, val dx: Double = 0.0) {
     companion object {
         fun between(y: Double, x: Double, endY: Double, endX: Double, duration: Double): Leg {
             val lat = (y + endY) / 2
             return Leg(lat, (x + endX) / 2,
-                atan2((endX - x) * cos(Math.toRadians(lat)), endY - y), duration)
+                atan2((endX - x) * cos(Math.toRadians(lat)), endY - y), duration, endY-y, endX-x)
         }
     }
 }
 
 // Signed component of the sunlight direction along the vehicle's right axis.
-private fun component(leg: Leg, epoch: Long): Double {
+private fun component(leg: Leg, epoch: Long, fraction: Double): Double {
     // Julian centuries from J2000, apparent solar longitude and equation of time.
     val t = (epoch / 86400.0 - 10957.5) / 36525.0
     val l = Math.toRadians((280.46646 + t*(36000.76983 + .0003032*t)) % 360)
@@ -28,8 +28,8 @@ private fun component(leg: Leg, epoch: Long): Double {
     val y = tan(eps/2).pow(2)
     val eq = y*sin(2*l) - 2*e*sin(m) + 4*e*y*sin(m)*cos(2*l) -
         .5*y*y*sin(4*l) - 1.25*e*e*sin(2*m)
-    val h = Math.toRadians(Math.floorMod(epoch,86400L)/240.0 + leg.lon - 180) + eq
-    val p = Math.toRadians(leg.lat)
+    val h = Math.toRadians(Math.floorMod(epoch,86400L)/240.0 + leg.lon + leg.dx*(fraction-.5) - 180) + eq
+    val p = Math.toRadians(leg.lat + leg.dy*(fraction-.5))
     if (sin(p)*sin(dec) + cos(p)*cos(dec)*cos(h) <= 0) return 0.0
     val east = -cos(dec)*sin(h)
     val north = cos(p)*sin(dec) - sin(p)*cos(dec)*cos(h)
@@ -43,7 +43,7 @@ class Solar(legs: List<Leg>, start: Long, scheduled: Int = 0) {
     val total: Double
     fun displayedMinutes() = (total / 60).roundToLong()
     val seat get() = when {
-        abs(exposure[0] - exposure[1]) < 3 -> 2
+        abs(minutes(0)-minutes(1)) <= min(15.0,max(2.0,total/600)) -> 2
         exposure[0] < exposure[1] -> 0
         else -> 1
     }
@@ -67,11 +67,11 @@ class Solar(legs: List<Leg>, start: Long, scheduled: Int = 0) {
         var elapsed = 0.0
         legs.forEach { leg ->
             val seconds = leg.seconds * (total / base)
-            val count = ceil(seconds / min(15.0, total / 192)).toInt().coerceAtLeast(1)
+            val count = ceil(seconds / min(5.0, total / 288)).toInt().coerceAtLeast(1)
             val dt = seconds / count
-            repeat(count) {
+            repeat(count) { sample ->
                 val mid = elapsed + dt/2
-                val v = component(leg, start + mid.roundToLong())
+                val v = component(leg, start + mid.roundToLong(),(sample+.5)/count)
                 val side = when { abs(v) < .08 -> 2; v < 0 -> 0; else -> 1 }
                 exposure[side] += 100*dt/total
                 val end = elapsed + dt

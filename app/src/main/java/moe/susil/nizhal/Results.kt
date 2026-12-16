@@ -6,6 +6,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -83,9 +85,25 @@ fun Results(routes: List<Route>, from: Stop, to: Stop, time: LocalDateTime,
         Text(t("Could not route via ","வழியாகப் பாதை கிடைக்கவில்லை · ")+via.name+
             t(". Showing direct options.",". நேரடி வழிகள் மட்டும்."),color=MaterialTheme.colorScheme.error)
     }
+    CabinBanner(s.seat)
     Text(seat(s),fontSize=32.sp,fontWeight=FontWeight.Bold,textAlign=TextAlign.Center)
     Text(reason,color=Muted,textAlign=TextAlign.Center)
     SeatComparison(s,time)
+    val changes=remember(s) { s.switches() }
+    if(changes.isNotEmpty()) {
+        var expanded by remember(s) { mutableStateOf(false) }
+        Column(Modifier.fillMaxWidth().background(Paper,RoundedCornerShape(22.dp)).padding(16.dp)) {
+            Text(t("Sun changes sides · approximate","வெயில் பக்கம் மாறும் நேரம்"),fontWeight=FontWeight.Bold)
+            changes.take(if(expanded) changes.size else 3).forEach { (offset,side) ->
+                Text(time.plusSeconds(offset).format(if(s.total>=86400) dateFormat else clock)+"  ·  "+
+                    if(side==0) t("Sun on left","இடப்புற வெயில்") else t("Sun on right","வலப்புற வெயில்"))
+            }
+            if(changes.size>3) TextButton(onClick={ expanded=!expanded }) {
+                Text(if(expanded) t("Less","சுருக்கு") else t("Show all","அனைத்தும்"))
+            }
+        }
+    }
+    key(index) { Journey(route,to,schedules[index]) }
     var editing by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().background(Paper,RoundedCornerShape(24.dp)).padding(18.dp),
         verticalArrangement=Arrangement.spacedBy(15.dp)) {
@@ -104,6 +122,10 @@ fun Results(routes: List<Route>, from: Stop, to: Stop, time: LocalDateTime,
         }
         Metric(Modifier.fillMaxWidth(),t("No direct side sun","இருபுறமும் வெயில் இல்லை"),t.exposureTime(s,2))
         HorizontalDivider(color=Line)
+        Text(if(route.google) "Google Maps · Routes API" else "OSRM · OpenStreetMap",fontWeight=FontWeight.Medium)
+        Text((if(route.traffic) t("With traffic","போக்குவரத்துடன்") else t("Road estimate","சாலை மதிப்பீடு"))+
+            " · "+t.duration(route.legs.sumOf { it.seconds }/60))
+        if(route.traffic) route.baseline?.let { Text(t("Without traffic · ","போக்குவரத்து இன்றி · ")+t.duration(it/60)) }
         val arrival=time.plusMinutes(s.displayedMinutes())
         Text((if (schedules[index]==0) t("Estimated arrival","வருகை மதிப்பீடு") else t("Scheduled arrival","வருகை நேரம்"))+
             " · "+arrival.format(if(arrival.toLocalDate()==time.toLocalDate()) clock else dateFormat),color=Muted,fontSize=14.sp)
@@ -136,12 +158,39 @@ fun Results(routes: List<Route>, from: Stop, to: Stop, time: LocalDateTime,
             confirmButton={ TextButton(enabled=minutes!=null,onClick={minutes?.let { applyTime(it) }}) { Text(t("Apply","மாற்று")) } },
             dismissButton={ TextButton(onClick={applyTime(0)}) { Text(t("Use road estimate","சாலை மதிப்பீடு")) } })
     }
+    key(index) {
+        MapPreview(route)
+        val duration=schedules[index]
+        val choices by produceState<List<Pair<Int,Solar>>>(emptyList(),route,start,duration) {
+            value=withContext(Dispatchers.Default) {
+                (0..120 step 30).map { delay ->
+                    ensureActive()
+                    delay to Solar(route.legs,start+delay*60L,duration)
+                }.sortedBy { it.second.best }
+            }
+        }
+        if(choices.isNotEmpty()) {
+            var all by remember { mutableStateOf(false) }
+            Column(Modifier.fillMaxWidth().background(Paper,RoundedCornerShape(22.dp)).padding(16.dp),
+                verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                Text(t("Least sun in the next 2 hours","அடுத்த 2 மணியில் குறைந்த வெயில்"),fontWeight=FontWeight.Bold)
+                choices.take(if(all) 5 else 1).forEach { (delay,sun) ->
+                    val depart=time.plusMinutes(delay.toLong())
+                    Text(depart.format(if(depart.toLocalDate()==time.toLocalDate()) clock else dateFormat)+
+                        " · "+seat(sun)+" · "+t.duration(sun.best)+t(" in sun"," வெயில்"))
+                }
+                Text(t("Compared every 30 minutes with the same route and duration.","ஒரே பாதை, பயண நேரத்தில் 30 நிமிட இடைவெளியில் கணிப்பு."),color=Muted,fontSize=13.sp)
+                TextButton(onClick={ all=!all }) { Text(if(all) t("Less","சுருக்கு") else t("Compare times","நேரங்களை ஒப்பிடு")) }
+            }
+        }
+    }
     if(routes.size>1) {
         Text(t("Routes","பாதைகள்"),Modifier.fillMaxWidth(),fontSize=20.sp,fontWeight=FontWeight.Bold)
-        routes.forEachIndexed { i,_ ->
+        LazyRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+          itemsIndexed(routes) { i,_ ->
             val active=i==index
             val shape=RoundedCornerShape(16.dp)
-            Row(Modifier.fillMaxWidth().clip(shape).background(if(active) Sky else Paper)
+            Row(Modifier.width(284.dp).clip(shape).background(if(active) Sky else Paper)
                 .border(if(active) 2.dp else 1.dp,if(active) Color(0xffdfac24) else Line,shape)
                 .clickable { index=i; scrollUp() }.semantics { selected=active }.padding(15.dp),
                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -152,8 +201,20 @@ fun Results(routes: List<Route>, from: Stop, to: Stop, time: LocalDateTime,
                 Text(seat(suns[i]),fontSize=14.sp,fontWeight=FontWeight.Medium,modifier=Modifier.widthIn(max=100.dp))
             }
         }
+        }
     } else Text(t("One route found","ஒரு பாதை கிடைத்தது"),color=Muted)
     TextButton(onClick=chooseVia) { Text(t("Compare via another stop","வேறு வழியிடம் தேர்வு செய்க")) }
+    val sharing=rememberCoroutineScope()
+    Action(t("Share as image","படமாகப் பகிர்")) {
+        val lines=listOf("Nizhal",trip,seat(s),time.format(dateFormat),title(index),stats(index),
+            t("Left · ","இடது · ")+t.exposureTime(s,0)+"     "+t("Right · ","வலது · ")+t.exposureTime(s,1),
+            reason,if(route.google) "Google Maps" else "© OpenStreetMap contributors")
+        sharing.launch {
+            try { shareCard(context,lines,s.seat) }
+            catch(e:CancellationException) { throw e }
+            catch(e:Exception) { android.widget.Toast.makeText(context,t("Could not share image","பகிர முடியவில்லை"),android.widget.Toast.LENGTH_SHORT).show() }
+        }
+    }
     Action(t("Share result","பகிர்"),Navy) {
         val report = listOf(trip,time.format(dateFormat),title(index),stats(index),seat(s),reason,
             t("Left ","இடது ")+t.exposureTime(s,0),t("Right ","வலது ")+t.exposureTime(s,1),
